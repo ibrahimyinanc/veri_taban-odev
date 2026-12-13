@@ -13,19 +13,19 @@
      'I' ve 'i' harfleri farklı eşleştiği için (MusteriID <> MusteriId, object_id <> OBJECT_ID)
      tanımlayıcılar ve .NET/ORM kodu kolayca kırılır. Türkçe sıralama gereken raporlarda
      ORDER BY Ad COLLATE Turkish_100_CI_AS kullanılacaktır.
-   - fleet.Arac.EkOzelliklerJson: SQL Server 2025'te native JSON tipi, 2022'de ISJSON CHECK'li
+   - filo.Arac.EkOzelliklerJson: SQL Server 2025'te native JSON tipi, 2022'de ISJSON CHECK'li
      NVARCHAR(MAX) olarak (otomatik sürüm algılama ile) oluşturulur.
 
    ŞEMA / TABLO DAĞILIMI (30 tablo, 4 mantıksal grup)
-   - fleet   (9) : Sube, AracKategori, Marka, Model, Arac, AracSigorta, AracBakim,
+   - filo   (9) : Sube, AracKategori, Marka, Model, Arac, AracSigorta, AracBakim,
                    AracKonumGecmisi, SubeTransfer
-   - rental  (9) : Musteri, KurumsalMusteri, Personel, Rezervasyon, KiralamaSozlesme,
+   - kiralama  (9) : Musteri, KurumsalMusteri, Personel, Rezervasyon, KiralamaSozlesme,
                    EkHizmet, RezervasyonEkHizmet, Odeme, DepozitoHareket
-   - pricing (5) : SezonTarife, DolulukKurali, ErkenRezervasyonKurali, KampanyaKupon,
+   - fiyatlandirma (5) : SezonTarife, DolulukKurali, ErkenRezervasyonKurali, KampanyaKupon,
                    FiyatHesaplamaLog
-   - damage & audit (7) — iki fiziksel şema:
-       damage (3) : HasarKaydi, HasarOnarimKalem, TrafikCezasi
-       audit  (4) : IslemLog, HataLog, YedekLog, ArsivRezervasyon
+   - hasar & denetim (7) — iki fiziksel şema:
+       hasar (3) : HasarKaydi, HasarOnarimKalem, TrafikCezasi
+       denetim  (4) : IslemLog, HataLog, YedekLog, ArsivRezervasyon
 
    Tablolar yabancı anahtar bağımlılık sırasına göre oluşturulur (şema sırasına göre değil).
    ===================================================================================== */
@@ -115,19 +115,19 @@ GO
 /* -------------------------------------------------------------------------------------
    2. ŞEMALAR
    ------------------------------------------------------------------------------------- */
-IF SCHEMA_ID(N'fleet')   IS NULL EXEC (N'CREATE SCHEMA fleet AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'rental')  IS NULL EXEC (N'CREATE SCHEMA rental AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'pricing') IS NULL EXEC (N'CREATE SCHEMA pricing AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'damage')  IS NULL EXEC (N'CREATE SCHEMA damage AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'audit')   IS NULL EXEC (N'CREATE SCHEMA audit AUTHORIZATION dbo;');
+IF SCHEMA_ID(N'filo')   IS NULL EXEC (N'CREATE SCHEMA filo AUTHORIZATION dbo;');
+IF SCHEMA_ID(N'kiralama')  IS NULL EXEC (N'CREATE SCHEMA kiralama AUTHORIZATION dbo;');
+IF SCHEMA_ID(N'fiyatlandirma') IS NULL EXEC (N'CREATE SCHEMA fiyatlandirma AUTHORIZATION dbo;');
+IF SCHEMA_ID(N'hasar')  IS NULL EXEC (N'CREATE SCHEMA hasar AUTHORIZATION dbo;');
+IF SCHEMA_ID(N'denetim')   IS NULL EXEC (N'CREATE SCHEMA denetim AUTHORIZATION dbo;');
 GO
 
 /* =====================================================================================
    3. TABLOLAR
    ===================================================================================== */
 
-/* ----------------------------------------------------------------- [1/30] fleet.Sube */
-CREATE TABLE fleet.Sube
+/* ----------------------------------------------------------------- [1/30] filo.Sube */
+CREATE TABLE filo.Sube
 (
     SubeID              INT IDENTITY(1,1)   NOT NULL,
     SubeKodu            VARCHAR(10)         NOT NULL,
@@ -150,8 +150,8 @@ CREATE TABLE fleet.Sube
 );
 GO
 
-/* --------------------------------------------------------- [2/30] fleet.AracKategori */
-CREATE TABLE fleet.AracKategori
+/* --------------------------------------------------------- [2/30] filo.AracKategori */
+CREATE TABLE filo.AracKategori
 (
     KategoriID              INT IDENTITY(1,1)   NOT NULL,
     KategoriKodu            VARCHAR(10)         NOT NULL,
@@ -178,8 +178,8 @@ CREATE TABLE fleet.AracKategori
 );
 GO
 
-/* ---------------------------------------------------------------- [3/30] fleet.Marka */
-CREATE TABLE fleet.Marka
+/* ---------------------------------------------------------------- [3/30] filo.Marka */
+CREATE TABLE filo.Marka
 (
     MarkaID         INT IDENTITY(1,1)   NOT NULL,
     MarkaAdi        NVARCHAR(50)        NOT NULL,
@@ -190,8 +190,8 @@ CREATE TABLE fleet.Marka
 );
 GO
 
-/* ---------------------------------------------------------------- [4/30] fleet.Model */
-CREATE TABLE fleet.Model
+/* ---------------------------------------------------------------- [4/30] filo.Model */
+CREATE TABLE filo.Model
 (
     ModelID         INT IDENTITY(1,1)   NOT NULL,
     MarkaID         INT                 NOT NULL,
@@ -205,8 +205,8 @@ CREATE TABLE fleet.Model
     MotorHacmiCc    SMALLINT            NULL,       -- Elektrikli araçlarda NULL
     MotorGucuHp     SMALLINT            NOT NULL,
     CONSTRAINT PK_Model PRIMARY KEY CLUSTERED (ModelID),
-    CONSTRAINT FK_Model_Marka FOREIGN KEY (MarkaID) REFERENCES fleet.Marka (MarkaID),
-    CONSTRAINT FK_Model_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
+    CONSTRAINT FK_Model_Marka FOREIGN KEY (MarkaID) REFERENCES filo.Marka (MarkaID),
+    CONSTRAINT FK_Model_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
     CONSTRAINT UQ_Model_Marka_Model_Yakit_Vites UNIQUE (MarkaID, ModelAdi, YakitTipi, VitesTipi),
     CONSTRAINT CK_Model_KasaTipi CHECK (KasaTipi IN (N'Sedan', N'Hatchback', N'SUV', N'Station Wagon',
                                                      N'Minivan', N'Pick-up', N'Coupe', N'Cabrio', N'Panelvan')),
@@ -221,8 +221,8 @@ CREATE TABLE fleet.Model
 );
 GO
 
-/* ----------------------------------------------------------------- [5/30] fleet.Arac */
-CREATE TABLE fleet.Arac
+/* ----------------------------------------------------------------- [5/30] filo.Arac */
+CREATE TABLE filo.Arac
 (
     AracID                  INT IDENTITY(1,1)   NOT NULL,
     Plaka                   VARCHAR(15)         NOT NULL,   -- Biçim: '34 ABC 123'
@@ -244,8 +244,8 @@ CREATE TABLE fleet.Arac
     SatirVersiyonu          ROWVERSION          NOT NULL,   -- İyimser eşzamanlılık kontrolü
     -- EkOzelliklerJson sütunu aşağıda sürüme göre (JSON / NVARCHAR(MAX)) eklenir.
     CONSTRAINT PK_Arac PRIMARY KEY CLUSTERED (AracID),
-    CONSTRAINT FK_Arac_Model FOREIGN KEY (ModelID) REFERENCES fleet.Model (ModelID),
-    CONSTRAINT FK_Arac_Sube FOREIGN KEY (MevcutSubeID) REFERENCES fleet.Sube (SubeID),
+    CONSTRAINT FK_Arac_Model FOREIGN KEY (ModelID) REFERENCES filo.Model (ModelID),
+    CONSTRAINT FK_Arac_Sube FOREIGN KEY (MevcutSubeID) REFERENCES filo.Sube (SubeID),
     CONSTRAINT UQ_Arac_Plaka UNIQUE (Plaka),
     CONSTRAINT UQ_Arac_SaseNo UNIQUE (SaseNo),
     CONSTRAINT CK_Arac_Plaka CHECK (Plaka LIKE '[0-8][0-9] [A-Z]%[0-9]'),
@@ -264,19 +264,19 @@ GO
 -- EkOzelliklerJson: SQL Server 2025 -> native JSON tipi, SQL Server 2022 -> NVARCHAR(MAX) + ISJSON CHECK
 IF CAST(SERVERPROPERTY('ProductMajorVersion') AS INT) >= 17
 BEGIN
-    EXEC (N'ALTER TABLE fleet.Arac ADD EkOzelliklerJson JSON NULL;');
-    PRINT N'fleet.Arac.EkOzelliklerJson -> native JSON veri tipi ile oluşturuldu.';
+    EXEC (N'ALTER TABLE filo.Arac ADD EkOzelliklerJson JSON NULL;');
+    PRINT N'filo.Arac.EkOzelliklerJson -> native JSON veri tipi ile oluşturuldu.';
 END
 ELSE
 BEGIN
-    EXEC (N'ALTER TABLE fleet.Arac ADD EkOzelliklerJson NVARCHAR(MAX) NULL
+    EXEC (N'ALTER TABLE filo.Arac ADD EkOzelliklerJson NVARCHAR(MAX) NULL
              CONSTRAINT CK_Arac_EkOzelliklerJson CHECK (ISJSON(EkOzelliklerJson) = 1);');
     PRINT N'UYARI: SQL Server 2022 algılandı. EkOzelliklerJson NVARCHAR(MAX)+ISJSON olarak oluşturuldu (JSON Index için 2025 gerekir).';
 END
 GO
 
-/* ---------------------------------------------------------- [6/30] fleet.AracSigorta */
-CREATE TABLE fleet.AracSigorta
+/* ---------------------------------------------------------- [6/30] filo.AracSigorta */
+CREATE TABLE filo.AracSigorta
 (
     SigortaID           INT IDENTITY(1,1)   NOT NULL,
     AracID              INT                 NOT NULL,
@@ -291,7 +291,7 @@ CREATE TABLE fleet.AracSigorta
     Durum               NVARCHAR(15)        NOT NULL CONSTRAINT DF_AracSigorta_Durum DEFAULT (N'Aktif'),
     OlusturmaTarihi     DATETIME2(3)        NOT NULL CONSTRAINT DF_AracSigorta_OlusturmaTarihi DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_AracSigorta PRIMARY KEY CLUSTERED (SigortaID),
-    CONSTRAINT FK_AracSigorta_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
+    CONSTRAINT FK_AracSigorta_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
     CONSTRAINT UQ_AracSigorta_PoliceNo UNIQUE (PoliceNo),
     CONSTRAINT CK_AracSigorta_SigortaTuru CHECK (SigortaTuru IN (N'Trafik', N'Kasko', N'İMM')),
     CONSTRAINT CK_AracSigorta_Tarih CHECK (BitisTarihi > BaslangicTarihi),
@@ -302,8 +302,8 @@ CREATE TABLE fleet.AracSigorta
 );
 GO
 
-/* ----------------------------------------------------- [7/30] fleet.AracKonumGecmisi */
-CREATE TABLE fleet.AracKonumGecmisi
+/* ----------------------------------------------------- [7/30] filo.AracKonumGecmisi */
+CREATE TABLE filo.AracKonumGecmisi
 (
     KonumID         BIGINT IDENTITY(1,1)    NOT NULL,
     AracID          INT                     NOT NULL,
@@ -315,7 +315,7 @@ CREATE TABLE fleet.AracKonumGecmisi
     YakitSeviyesi   TINYINT                 NOT NULL,
     KontakAcikMi    BIT                     NOT NULL CONSTRAINT DF_AracKonumGecmisi_KontakAcikMi DEFAULT (0),
     CONSTRAINT PK_AracKonumGecmisi PRIMARY KEY CLUSTERED (KonumID),
-    CONSTRAINT FK_AracKonumGecmisi_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
+    CONSTRAINT FK_AracKonumGecmisi_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
     CONSTRAINT CK_AracKonumGecmisi_Enlem CHECK (Enlem BETWEEN -90 AND 90),
     CONSTRAINT CK_AracKonumGecmisi_Boylam CHECK (Boylam BETWEEN -180 AND 180),
     CONSTRAINT CK_AracKonumGecmisi_HizKmSaat CHECK (HizKmSaat BETWEEN 0 AND 300),
@@ -324,8 +324,8 @@ CREATE TABLE fleet.AracKonumGecmisi
 );
 GO
 
-/* ------------------------------------------------------------- [8/30] rental.Personel */
-CREATE TABLE rental.Personel
+/* ------------------------------------------------------------- [8/30] kiralama.Personel */
+CREATE TABLE kiralama.Personel
 (
     PersonelID          INT IDENTITY(1,1)   NOT NULL,
     SubeID              INT                 NOT NULL,
@@ -342,8 +342,8 @@ CREATE TABLE rental.Personel
     AktifMi             BIT                 NOT NULL CONSTRAINT DF_Personel_AktifMi DEFAULT (1),
     OlusturmaTarihi     DATETIME2(3)        NOT NULL CONSTRAINT DF_Personel_OlusturmaTarihi DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_Personel PRIMARY KEY CLUSTERED (PersonelID),
-    CONSTRAINT FK_Personel_Sube FOREIGN KEY (SubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_Personel_Yonetici FOREIGN KEY (YoneticiPersonelID) REFERENCES rental.Personel (PersonelID),
+    CONSTRAINT FK_Personel_Sube FOREIGN KEY (SubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_Personel_Yonetici FOREIGN KEY (YoneticiPersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT UQ_Personel_SicilNo UNIQUE (SicilNo),
     CONSTRAINT UQ_Personel_Eposta UNIQUE (Eposta),
     CONSTRAINT CK_Personel_Unvan CHECK (Unvan IN (N'Şube Müdürü', N'Kiralama Danışmanı', N'Teknisyen',
@@ -356,8 +356,8 @@ CREATE TABLE rental.Personel
 );
 GO
 
-/* ------------------------------------------------------------ [9/30] fleet.AracBakim */
-CREATE TABLE fleet.AracBakim
+/* ------------------------------------------------------------ [9/30] filo.AracBakim */
+CREATE TABLE filo.AracBakim
 (
     BakimID             INT IDENTITY(1,1)   NOT NULL,
     AracID              INT                 NOT NULL,
@@ -374,9 +374,9 @@ CREATE TABLE fleet.AracBakim
     Durum               NVARCHAR(15)        NOT NULL CONSTRAINT DF_AracBakim_Durum DEFAULT (N'Planlandı'),
     OlusturmaTarihi     DATETIME2(3)        NOT NULL CONSTRAINT DF_AracBakim_OlusturmaTarihi DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_AracBakim PRIMARY KEY CLUSTERED (BakimID),
-    CONSTRAINT FK_AracBakim_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_AracBakim_Sube FOREIGN KEY (SubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_AracBakim_Personel FOREIGN KEY (PersonelID) REFERENCES rental.Personel (PersonelID),
+    CONSTRAINT FK_AracBakim_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_AracBakim_Sube FOREIGN KEY (SubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_AracBakim_Personel FOREIGN KEY (PersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT CK_AracBakim_BakimTuru CHECK (BakimTuru IN (N'Periyodik', N'Lastik', N'Yağ Değişimi', N'Fren',
                                                            N'Hasar Onarım', N'Muayene', N'Diğer')),
     CONSTRAINT CK_AracBakim_Tarih CHECK (BitisTarihi IS NULL OR BitisTarihi >= BaslangicTarihi),
@@ -388,8 +388,8 @@ CREATE TABLE fleet.AracBakim
 );
 GO
 
-/* --------------------------------------------------------- [10/30] fleet.SubeTransfer */
-CREATE TABLE fleet.SubeTransfer
+/* --------------------------------------------------------- [10/30] filo.SubeTransfer */
+CREATE TABLE filo.SubeTransfer
 (
     TransferID              INT IDENTITY(1,1)   NOT NULL,
     AracID                  INT                 NOT NULL,
@@ -405,11 +405,11 @@ CREATE TABLE fleet.SubeTransfer
     Durum                   NVARCHAR(15)        NOT NULL CONSTRAINT DF_SubeTransfer_Durum DEFAULT (N'Talep'),
     Aciklama                NVARCHAR(250)       NULL,
     CONSTRAINT PK_SubeTransfer PRIMARY KEY CLUSTERED (TransferID),
-    CONSTRAINT FK_SubeTransfer_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_SubeTransfer_KaynakSube FOREIGN KEY (KaynakSubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_SubeTransfer_HedefSube FOREIGN KEY (HedefSubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_SubeTransfer_TalepEden FOREIGN KEY (TalepEdenPersonelID) REFERENCES rental.Personel (PersonelID),
-    CONSTRAINT FK_SubeTransfer_Sofor FOREIGN KEY (SoforPersonelID) REFERENCES rental.Personel (PersonelID),
+    CONSTRAINT FK_SubeTransfer_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_SubeTransfer_KaynakSube FOREIGN KEY (KaynakSubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_SubeTransfer_HedefSube FOREIGN KEY (HedefSubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_SubeTransfer_TalepEden FOREIGN KEY (TalepEdenPersonelID) REFERENCES kiralama.Personel (PersonelID),
+    CONSTRAINT FK_SubeTransfer_Sofor FOREIGN KEY (SoforPersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT CK_SubeTransfer_FarkliSube CHECK (KaynakSubeID <> HedefSubeID),
     CONSTRAINT CK_SubeTransfer_Cikis CHECK (CikisTarihi IS NULL OR CikisTarihi >= TalepTarihi),
     CONSTRAINT CK_SubeTransfer_Varis CHECK (VarisTarihi IS NULL OR (CikisTarihi IS NOT NULL AND VarisTarihi >= CikisTarihi)),
@@ -420,8 +420,8 @@ CREATE TABLE fleet.SubeTransfer
 );
 GO
 
-/* ------------------------------------------------------------- [11/30] rental.Musteri */
-CREATE TABLE rental.Musteri
+/* ------------------------------------------------------------- [11/30] kiralama.Musteri */
+CREATE TABLE kiralama.Musteri
 (
     MusteriID           INT IDENTITY(1,1)   NOT NULL,
     MusteriTipi         NVARCHAR(10)        NOT NULL CONSTRAINT DF_Musteri_MusteriTipi DEFAULT (N'Bireysel'),
@@ -463,12 +463,12 @@ CREATE TABLE rental.Musteri
 GO
 
 -- NULL değerler hariç benzersizlik (UNIQUE constraint birden fazla NULL'a izin vermez)
-CREATE UNIQUE NONCLUSTERED INDEX UX_Musteri_TCKimlikNo ON rental.Musteri (TCKimlikNo) WHERE TCKimlikNo IS NOT NULL;
-CREATE UNIQUE NONCLUSTERED INDEX UX_Musteri_PasaportNo ON rental.Musteri (PasaportNo) WHERE PasaportNo IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Musteri_TCKimlikNo ON kiralama.Musteri (TCKimlikNo) WHERE TCKimlikNo IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Musteri_PasaportNo ON kiralama.Musteri (PasaportNo) WHERE PasaportNo IS NOT NULL;
 GO
 
-/* ----------------------------------------------------- [12/30] rental.KurumsalMusteri */
-CREATE TABLE rental.KurumsalMusteri
+/* ----------------------------------------------------- [12/30] kiralama.KurumsalMusteri */
+CREATE TABLE kiralama.KurumsalMusteri
 (
     MusteriID           INT                 NOT NULL,
     MusteriTipi         AS CAST(N'Kurumsal' AS NVARCHAR(10)) PERSISTED NOT NULL,  -- Alt tip sabiti
@@ -487,7 +487,7 @@ CREATE TABLE rental.KurumsalMusteri
     CONSTRAINT PK_KurumsalMusteri PRIMARY KEY CLUSTERED (MusteriID),
     -- Bileşik FK: Sadece MusteriTipi = 'Kurumsal' olan müşteriler bu tabloya girebilir.
     CONSTRAINT FK_KurumsalMusteri_Musteri FOREIGN KEY (MusteriID, MusteriTipi)
-        REFERENCES rental.Musteri (MusteriID, MusteriTipi),
+        REFERENCES kiralama.Musteri (MusteriID, MusteriTipi),
     CONSTRAINT UQ_KurumsalMusteri_VergiNo UNIQUE (VergiNo),
     CONSTRAINT CK_KurumsalMusteri_VergiNo CHECK (VergiNo LIKE '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'),
     CONSTRAINT CK_KurumsalMusteri_FaturaEposta CHECK (FaturaEposta LIKE '%_@_%._%'),
@@ -498,8 +498,8 @@ CREATE TABLE rental.KurumsalMusteri
 );
 GO
 
-/* -------------------------------------------------------- [13/30] pricing.SezonTarife */
-CREATE TABLE pricing.SezonTarife
+/* -------------------------------------------------------- [13/30] fiyatlandirma.SezonTarife */
+CREATE TABLE fiyatlandirma.SezonTarife
 (
     SezonID             INT IDENTITY(1,1)   NOT NULL,
     SezonAdi            NVARCHAR(60)        NOT NULL,
@@ -510,7 +510,7 @@ CREATE TABLE pricing.SezonTarife
     Oncelik             TINYINT             NOT NULL CONSTRAINT DF_SezonTarife_Oncelik DEFAULT (1),
     AktifMi             BIT                 NOT NULL CONSTRAINT DF_SezonTarife_AktifMi DEFAULT (1),
     CONSTRAINT PK_SezonTarife PRIMARY KEY CLUSTERED (SezonID),
-    CONSTRAINT FK_SezonTarife_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
+    CONSTRAINT FK_SezonTarife_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
     CONSTRAINT UQ_SezonTarife_Ad_Kategori_Baslangic UNIQUE (SezonAdi, KategoriID, BaslangicTarihi),
     CONSTRAINT CK_SezonTarife_Tarih CHECK (BitisTarihi >= BaslangicTarihi),
     CONSTRAINT CK_SezonTarife_Carpan CHECK (Carpan BETWEEN 0.50 AND 3.00),
@@ -518,8 +518,8 @@ CREATE TABLE pricing.SezonTarife
 );
 GO
 
-/* ------------------------------------------------------ [14/30] pricing.DolulukKurali */
-CREATE TABLE pricing.DolulukKurali
+/* ------------------------------------------------------ [14/30] fiyatlandirma.DolulukKurali */
+CREATE TABLE fiyatlandirma.DolulukKurali
 (
     KuralID             INT IDENTITY(1,1)   NOT NULL,
     KuralAdi            NVARCHAR(60)        NOT NULL,
@@ -530,8 +530,8 @@ CREATE TABLE pricing.DolulukKurali
     Carpan              DECIMAL(5,2)        NOT NULL,
     AktifMi             BIT                 NOT NULL CONSTRAINT DF_DolulukKurali_AktifMi DEFAULT (1),
     CONSTRAINT PK_DolulukKurali PRIMARY KEY CLUSTERED (KuralID),
-    CONSTRAINT FK_DolulukKurali_Sube FOREIGN KEY (SubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_DolulukKurali_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
+    CONSTRAINT FK_DolulukKurali_Sube FOREIGN KEY (SubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_DolulukKurali_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
     CONSTRAINT UQ_DolulukKurali_Kapsam UNIQUE (SubeID, KategoriID, MinDolulukOrani),
     CONSTRAINT CK_DolulukKurali_Aralik CHECK (MinDolulukOrani >= 0 AND MaxDolulukOrani <= 100
                                               AND MinDolulukOrani < MaxDolulukOrani),
@@ -539,8 +539,8 @@ CREATE TABLE pricing.DolulukKurali
 );
 GO
 
-/* --------------------------------------------- [15/30] pricing.ErkenRezervasyonKurali */
-CREATE TABLE pricing.ErkenRezervasyonKurali
+/* --------------------------------------------- [15/30] fiyatlandirma.ErkenRezervasyonKurali */
+CREATE TABLE fiyatlandirma.ErkenRezervasyonKurali
 (
     KuralID                 INT IDENTITY(1,1)   NOT NULL,
     KuralAdi                NVARCHAR(60)        NOT NULL,
@@ -552,7 +552,7 @@ CREATE TABLE pricing.ErkenRezervasyonKurali
     GecerlilikBitis         DATE                NULL,
     AktifMi                 BIT                 NOT NULL CONSTRAINT DF_ErkenRezervasyonKurali_AktifMi DEFAULT (1),
     CONSTRAINT PK_ErkenRezervasyonKurali PRIMARY KEY CLUSTERED (KuralID),
-    CONSTRAINT FK_ErkenRezervasyonKurali_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
+    CONSTRAINT FK_ErkenRezervasyonKurali_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
     CONSTRAINT UQ_ErkenRezervasyonKurali_Kapsam UNIQUE (KategoriID, MinGunOnce, GecerlilikBaslangic),
     CONSTRAINT CK_ErkenRezervasyonKurali_Gun CHECK (MinGunOnce >= 0 AND MaxGunOnce >= MinGunOnce),
     CONSTRAINT CK_ErkenRezervasyonKurali_IndirimOrani CHECK (IndirimOrani > 0 AND IndirimOrani <= 50),
@@ -560,8 +560,8 @@ CREATE TABLE pricing.ErkenRezervasyonKurali
 );
 GO
 
-/* ------------------------------------------------------ [16/30] pricing.KampanyaKupon */
-CREATE TABLE pricing.KampanyaKupon
+/* ------------------------------------------------------ [16/30] fiyatlandirma.KampanyaKupon */
+CREATE TABLE fiyatlandirma.KampanyaKupon
 (
     KuponID                 INT IDENTITY(1,1)   NOT NULL,
     KuponKodu               VARCHAR(20)         NOT NULL,
@@ -579,7 +579,7 @@ CREATE TABLE pricing.KampanyaKupon
     AktifMi                 BIT                 NOT NULL CONSTRAINT DF_KampanyaKupon_AktifMi DEFAULT (1),
     OlusturmaTarihi         DATETIME2(3)        NOT NULL CONSTRAINT DF_KampanyaKupon_OlusturmaTarihi DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_KampanyaKupon PRIMARY KEY CLUSTERED (KuponID),
-    CONSTRAINT FK_KampanyaKupon_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
+    CONSTRAINT FK_KampanyaKupon_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
     CONSTRAINT UQ_KampanyaKupon_KuponKodu UNIQUE (KuponKodu),
     CONSTRAINT CK_KampanyaKupon_IndirimTipi CHECK (IndirimTipi IN (N'Yüzde', N'Sabit Tutar')),
     CONSTRAINT CK_KampanyaKupon_IndirimDegeri CHECK (IndirimDegeri > 0 AND (IndirimTipi <> N'Yüzde' OR IndirimDegeri <= 100)),
@@ -592,8 +592,8 @@ CREATE TABLE pricing.KampanyaKupon
 );
 GO
 
-/* --------------------------------------------------------- [17/30] rental.Rezervasyon */
-CREATE TABLE rental.Rezervasyon
+/* --------------------------------------------------------- [17/30] kiralama.Rezervasyon */
+CREATE TABLE kiralama.Rezervasyon
 (
     RezervasyonID           INT IDENTITY(1,1)   NOT NULL,
     RezervasyonNo           VARCHAR(20)         NOT NULL,
@@ -616,13 +616,13 @@ CREATE TABLE rental.Rezervasyon
     Notlar                  NVARCHAR(500)       NULL,
     SatirVersiyonu          ROWVERSION          NOT NULL,
     CONSTRAINT PK_Rezervasyon PRIMARY KEY CLUSTERED (RezervasyonID),
-    CONSTRAINT FK_Rezervasyon_Musteri FOREIGN KEY (MusteriID) REFERENCES rental.Musteri (MusteriID),
-    CONSTRAINT FK_Rezervasyon_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
-    CONSTRAINT FK_Rezervasyon_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_Rezervasyon_AlisSube FOREIGN KEY (AlisSubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_Rezervasyon_IadeSube FOREIGN KEY (IadeSubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_Rezervasyon_KampanyaKupon FOREIGN KEY (KuponID) REFERENCES pricing.KampanyaKupon (KuponID),
-    CONSTRAINT FK_Rezervasyon_Personel FOREIGN KEY (OlusturanPersonelID) REFERENCES rental.Personel (PersonelID),
+    CONSTRAINT FK_Rezervasyon_Musteri FOREIGN KEY (MusteriID) REFERENCES kiralama.Musteri (MusteriID),
+    CONSTRAINT FK_Rezervasyon_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
+    CONSTRAINT FK_Rezervasyon_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_Rezervasyon_AlisSube FOREIGN KEY (AlisSubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_Rezervasyon_IadeSube FOREIGN KEY (IadeSubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_Rezervasyon_KampanyaKupon FOREIGN KEY (KuponID) REFERENCES fiyatlandirma.KampanyaKupon (KuponID),
+    CONSTRAINT FK_Rezervasyon_Personel FOREIGN KEY (OlusturanPersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT UQ_Rezervasyon_RezervasyonNo UNIQUE (RezervasyonNo),
     CONSTRAINT CK_Rezervasyon_Tarih CHECK (IadeTarihi > AlisTarihi),
     CONSTRAINT CK_Rezervasyon_MaxSure CHECK (DATEDIFF(DAY, AlisTarihi, IadeTarihi) <= 90),
@@ -636,8 +636,8 @@ CREATE TABLE rental.Rezervasyon
 );
 GO
 
-/* ---------------------------------------------------- [18/30] rental.KiralamaSozlesme */
-CREATE TABLE rental.KiralamaSozlesme
+/* ---------------------------------------------------- [18/30] kiralama.KiralamaSozlesme */
+CREATE TABLE kiralama.KiralamaSozlesme
 (
     SozlesmeID              INT IDENTITY(1,1)   NOT NULL,
     SozlesmeNo              VARCHAR(20)         NOT NULL,
@@ -669,12 +669,12 @@ CREATE TABLE rental.KiralamaSozlesme
     GuncellemeTarihi        DATETIME2(3)        NULL,
     SatirVersiyonu          ROWVERSION          NOT NULL,
     CONSTRAINT PK_KiralamaSozlesme PRIMARY KEY CLUSTERED (SozlesmeID),
-    CONSTRAINT FK_KiralamaSozlesme_Rezervasyon FOREIGN KEY (RezervasyonID) REFERENCES rental.Rezervasyon (RezervasyonID),
-    CONSTRAINT FK_KiralamaSozlesme_Musteri FOREIGN KEY (MusteriID) REFERENCES rental.Musteri (MusteriID),
-    CONSTRAINT FK_KiralamaSozlesme_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_KiralamaSozlesme_Personel FOREIGN KEY (PersonelID) REFERENCES rental.Personel (PersonelID),
-    CONSTRAINT FK_KiralamaSozlesme_AlisSube FOREIGN KEY (AlisSubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_KiralamaSozlesme_IadeSube FOREIGN KEY (IadeSubeID) REFERENCES fleet.Sube (SubeID),
+    CONSTRAINT FK_KiralamaSozlesme_Rezervasyon FOREIGN KEY (RezervasyonID) REFERENCES kiralama.Rezervasyon (RezervasyonID),
+    CONSTRAINT FK_KiralamaSozlesme_Musteri FOREIGN KEY (MusteriID) REFERENCES kiralama.Musteri (MusteriID),
+    CONSTRAINT FK_KiralamaSozlesme_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_KiralamaSozlesme_Personel FOREIGN KEY (PersonelID) REFERENCES kiralama.Personel (PersonelID),
+    CONSTRAINT FK_KiralamaSozlesme_AlisSube FOREIGN KEY (AlisSubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_KiralamaSozlesme_IadeSube FOREIGN KEY (IadeSubeID) REFERENCES filo.Sube (SubeID),
     CONSTRAINT UQ_KiralamaSozlesme_SozlesmeNo UNIQUE (SozlesmeNo),
     CONSTRAINT CK_KiralamaSozlesme_PlanlananBitis CHECK (PlanlananBitisTarihi > BaslangicTarihi),
     CONSTRAINT CK_KiralamaSozlesme_GercekIade CHECK (GercekIadeTarihi IS NULL OR GercekIadeTarihi >= BaslangicTarihi),
@@ -696,11 +696,11 @@ GO
 
 -- Bir rezervasyon en fazla bir sözleşmeye dönüşebilir (NULL'lar hariç)
 CREATE UNIQUE NONCLUSTERED INDEX UX_KiralamaSozlesme_RezervasyonID
-    ON rental.KiralamaSozlesme (RezervasyonID) WHERE RezervasyonID IS NOT NULL;
+    ON kiralama.KiralamaSozlesme (RezervasyonID) WHERE RezervasyonID IS NOT NULL;
 GO
 
-/* ------------------------------------------------------------ [19/30] rental.EkHizmet */
-CREATE TABLE rental.EkHizmet
+/* ------------------------------------------------------------ [19/30] kiralama.EkHizmet */
+CREATE TABLE kiralama.EkHizmet
 (
     EkHizmetID          INT IDENTITY(1,1)   NOT NULL,
     HizmetKodu          VARCHAR(20)         NOT NULL,
@@ -719,8 +719,8 @@ CREATE TABLE rental.EkHizmet
 );
 GO
 
-/* ------------------------------------------------- [20/30] rental.RezervasyonEkHizmet */
-CREATE TABLE rental.RezervasyonEkHizmet
+/* ------------------------------------------------- [20/30] kiralama.RezervasyonEkHizmet */
+CREATE TABLE kiralama.RezervasyonEkHizmet
 (
     RezervasyonID       INT                 NOT NULL,
     EkHizmetID          INT                 NOT NULL,
@@ -731,16 +731,16 @@ CREATE TABLE rental.RezervasyonEkHizmet
     EklenmeTarihi       DATETIME2(3)        NOT NULL CONSTRAINT DF_RezervasyonEkHizmet_EklenmeTarihi DEFAULT (SYSDATETIME()),
     CONSTRAINT PK_RezervasyonEkHizmet PRIMARY KEY CLUSTERED (RezervasyonID, EkHizmetID),
     CONSTRAINT FK_RezervasyonEkHizmet_Rezervasyon FOREIGN KEY (RezervasyonID)
-        REFERENCES rental.Rezervasyon (RezervasyonID) ON DELETE CASCADE,
-    CONSTRAINT FK_RezervasyonEkHizmet_EkHizmet FOREIGN KEY (EkHizmetID) REFERENCES rental.EkHizmet (EkHizmetID),
+        REFERENCES kiralama.Rezervasyon (RezervasyonID) ON DELETE CASCADE,
+    CONSTRAINT FK_RezervasyonEkHizmet_EkHizmet FOREIGN KEY (EkHizmetID) REFERENCES kiralama.EkHizmet (EkHizmetID),
     CONSTRAINT CK_RezervasyonEkHizmet_Adet CHECK (Adet BETWEEN 1 AND 10),
     CONSTRAINT CK_RezervasyonEkHizmet_GunSayisi CHECK (GunSayisi BETWEEN 1 AND 90),
     CONSTRAINT CK_RezervasyonEkHizmet_BirimFiyat CHECK (BirimFiyat >= 0)
 );
 GO
 
-/* --------------------------------------------------------------- [21/30] rental.Odeme */
-CREATE TABLE rental.Odeme
+/* --------------------------------------------------------------- [21/30] kiralama.Odeme */
+CREATE TABLE kiralama.Odeme
 (
     OdemeID             INT IDENTITY(1,1)   NOT NULL,
     MusteriID           INT                 NOT NULL,
@@ -759,11 +759,11 @@ CREATE TABLE rental.Odeme
     PersonelID          INT                 NULL,
     Aciklama            NVARCHAR(250)       NULL,
     CONSTRAINT PK_Odeme PRIMARY KEY CLUSTERED (OdemeID),
-    CONSTRAINT FK_Odeme_Musteri FOREIGN KEY (MusteriID) REFERENCES rental.Musteri (MusteriID),
-    CONSTRAINT FK_Odeme_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES rental.KiralamaSozlesme (SozlesmeID),
+    CONSTRAINT FK_Odeme_Musteri FOREIGN KEY (MusteriID) REFERENCES kiralama.Musteri (MusteriID),
+    CONSTRAINT FK_Odeme_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES kiralama.KiralamaSozlesme (SozlesmeID),
     CONSTRAINT FK_Odeme_Rezervasyon FOREIGN KEY (RezervasyonID)
-        REFERENCES rental.Rezervasyon (RezervasyonID) ON DELETE SET NULL,
-    CONSTRAINT FK_Odeme_Personel FOREIGN KEY (PersonelID) REFERENCES rental.Personel (PersonelID),
+        REFERENCES kiralama.Rezervasyon (RezervasyonID) ON DELETE SET NULL,
+    CONSTRAINT FK_Odeme_Personel FOREIGN KEY (PersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT CK_Odeme_Tutar CHECK (Tutar > 0),
     CONSTRAINT CK_Odeme_ParaBirimi CHECK (ParaBirimi IN ('TRY', 'EUR', 'USD', 'GBP')),
     CONSTRAINT CK_Odeme_DovizKuru CHECK (DovizKuru > 0 AND (ParaBirimi <> 'TRY' OR DovizKuru = 1)),
@@ -782,11 +782,11 @@ CREATE TABLE rental.Odeme
 GO
 
 CREATE UNIQUE NONCLUSTERED INDEX UX_Odeme_IslemReferansNo
-    ON rental.Odeme (IslemReferansNo) WHERE IslemReferansNo IS NOT NULL;
+    ON kiralama.Odeme (IslemReferansNo) WHERE IslemReferansNo IS NOT NULL;
 GO
 
-/* -------------------------------------------------- [22/30] pricing.FiyatHesaplamaLog */
-CREATE TABLE pricing.FiyatHesaplamaLog
+/* -------------------------------------------------- [22/30] fiyatlandirma.FiyatHesaplamaLog */
+CREATE TABLE fiyatlandirma.FiyatHesaplamaLog
 (
     LogID                       BIGINT IDENTITY(1,1)    NOT NULL,
     HesaplamaZamani             DATETIME2(3)            NOT NULL CONSTRAINT DF_FiyatHesaplamaLog_HesaplamaZamani DEFAULT (SYSDATETIME()),
@@ -810,13 +810,13 @@ CREATE TABLE pricing.FiyatHesaplamaLog
     HesaplamaSuresiMs           INT                     NULL,
     Hesaplayan                  NVARCHAR(128)           NOT NULL CONSTRAINT DF_FiyatHesaplamaLog_Hesaplayan DEFAULT (SUSER_SNAME()),
     CONSTRAINT PK_FiyatHesaplamaLog PRIMARY KEY CLUSTERED (LogID),
-    CONSTRAINT FK_FiyatHesaplamaLog_Musteri FOREIGN KEY (MusteriID) REFERENCES rental.Musteri (MusteriID),
+    CONSTRAINT FK_FiyatHesaplamaLog_Musteri FOREIGN KEY (MusteriID) REFERENCES kiralama.Musteri (MusteriID),
     CONSTRAINT FK_FiyatHesaplamaLog_Rezervasyon FOREIGN KEY (RezervasyonID)
-        REFERENCES rental.Rezervasyon (RezervasyonID) ON DELETE SET NULL,
-    CONSTRAINT FK_FiyatHesaplamaLog_AracKategori FOREIGN KEY (KategoriID) REFERENCES fleet.AracKategori (KategoriID),
-    CONSTRAINT FK_FiyatHesaplamaLog_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_FiyatHesaplamaLog_Sube FOREIGN KEY (SubeID) REFERENCES fleet.Sube (SubeID),
-    CONSTRAINT FK_FiyatHesaplamaLog_KampanyaKupon FOREIGN KEY (KuponID) REFERENCES pricing.KampanyaKupon (KuponID),
+        REFERENCES kiralama.Rezervasyon (RezervasyonID) ON DELETE SET NULL,
+    CONSTRAINT FK_FiyatHesaplamaLog_AracKategori FOREIGN KEY (KategoriID) REFERENCES filo.AracKategori (KategoriID),
+    CONSTRAINT FK_FiyatHesaplamaLog_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_FiyatHesaplamaLog_Sube FOREIGN KEY (SubeID) REFERENCES filo.Sube (SubeID),
+    CONSTRAINT FK_FiyatHesaplamaLog_KampanyaKupon FOREIGN KEY (KuponID) REFERENCES fiyatlandirma.KampanyaKupon (KuponID),
     CONSTRAINT CK_FiyatHesaplamaLog_Tarih CHECK (IadeTarihi > AlisTarihi),
     CONSTRAINT CK_FiyatHesaplamaLog_GunSayisi CHECK (GunSayisi BETWEEN 1 AND 90),
     CONSTRAINT CK_FiyatHesaplamaLog_Carpanlar CHECK (SezonCarpani BETWEEN 0.50 AND 3.00
@@ -829,8 +829,8 @@ CREATE TABLE pricing.FiyatHesaplamaLog
 );
 GO
 
-/* --------------------------------------------------------- [23/30] damage.HasarKaydi */
-CREATE TABLE damage.HasarKaydi
+/* --------------------------------------------------------- [23/30] hasar.HasarKaydi */
+CREATE TABLE hasar.HasarKaydi
 (
     HasarID                 INT IDENTITY(1,1)   NOT NULL,
     HasarNo                 VARCHAR(20)         NOT NULL,
@@ -851,10 +851,10 @@ CREATE TABLE damage.HasarKaydi
     Durum                   NVARCHAR(12)        NOT NULL CONSTRAINT DF_HasarKaydi_Durum DEFAULT (N'Açık'),
     KapanisTarihi           DATETIME2(3)        NULL,
     CONSTRAINT PK_HasarKaydi PRIMARY KEY CLUSTERED (HasarID),
-    CONSTRAINT FK_HasarKaydi_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_HasarKaydi_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES rental.KiralamaSozlesme (SozlesmeID),
-    CONSTRAINT FK_HasarKaydi_Musteri FOREIGN KEY (MusteriID) REFERENCES rental.Musteri (MusteriID),
-    CONSTRAINT FK_HasarKaydi_Personel FOREIGN KEY (RaporlayanPersonelID) REFERENCES rental.Personel (PersonelID),
+    CONSTRAINT FK_HasarKaydi_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_HasarKaydi_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES kiralama.KiralamaSozlesme (SozlesmeID),
+    CONSTRAINT FK_HasarKaydi_Musteri FOREIGN KEY (MusteriID) REFERENCES kiralama.Musteri (MusteriID),
+    CONSTRAINT FK_HasarKaydi_Personel FOREIGN KEY (RaporlayanPersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT UQ_HasarKaydi_HasarNo UNIQUE (HasarNo),
     CONSTRAINT CK_HasarKaydi_Tarih CHECK (TespitTarihi >= HasarTarihi),
     CONSTRAINT CK_HasarKaydi_HasarSeviyesi CHECK (HasarSeviyesi IN (N'Hafif', N'Orta', N'Ağır', N'Pert')),
@@ -870,8 +870,8 @@ CREATE TABLE damage.HasarKaydi
 );
 GO
 
-/* --------------------------------------------------- [24/30] damage.HasarOnarimKalem */
-CREATE TABLE damage.HasarOnarimKalem
+/* --------------------------------------------------- [24/30] hasar.HasarOnarimKalem */
+CREATE TABLE hasar.HasarOnarimKalem
 (
     KalemID             INT IDENTITY(1,1)   NOT NULL,
     HasarID             INT                 NOT NULL,
@@ -884,15 +884,15 @@ CREATE TABLE damage.HasarOnarimKalem
     IslemTarihi         DATE                NULL,
     CONSTRAINT PK_HasarOnarimKalem PRIMARY KEY CLUSTERED (KalemID),
     CONSTRAINT FK_HasarOnarimKalem_HasarKaydi FOREIGN KEY (HasarID)
-        REFERENCES damage.HasarKaydi (HasarID) ON DELETE CASCADE,
+        REFERENCES hasar.HasarKaydi (HasarID) ON DELETE CASCADE,
     CONSTRAINT CK_HasarOnarimKalem_IslemTuru CHECK (IslemTuru IN (N'Değişim', N'Onarım', N'Boya', N'İşçilik')),
     CONSTRAINT CK_HasarOnarimKalem_Adet CHECK (Adet BETWEEN 1 AND 100),
     CONSTRAINT CK_HasarOnarimKalem_BirimFiyat CHECK (BirimFiyat >= 0)
 );
 GO
 
-/* ----------------------------------------------------- [25/30] rental.DepozitoHareket */
-CREATE TABLE rental.DepozitoHareket
+/* ----------------------------------------------------- [25/30] kiralama.DepozitoHareket */
+CREATE TABLE kiralama.DepozitoHareket
 (
     HareketID           INT IDENTITY(1,1)   NOT NULL,
     SozlesmeID          INT                 NOT NULL,
@@ -903,17 +903,17 @@ CREATE TABLE rental.DepozitoHareket
     PersonelID          INT                 NULL,
     Aciklama            NVARCHAR(250)       NULL,
     CONSTRAINT PK_DepozitoHareket PRIMARY KEY CLUSTERED (HareketID),
-    CONSTRAINT FK_DepozitoHareket_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES rental.KiralamaSozlesme (SozlesmeID),
-    CONSTRAINT FK_DepozitoHareket_HasarKaydi FOREIGN KEY (HasarID) REFERENCES damage.HasarKaydi (HasarID),
-    CONSTRAINT FK_DepozitoHareket_Personel FOREIGN KEY (PersonelID) REFERENCES rental.Personel (PersonelID),
+    CONSTRAINT FK_DepozitoHareket_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES kiralama.KiralamaSozlesme (SozlesmeID),
+    CONSTRAINT FK_DepozitoHareket_HasarKaydi FOREIGN KEY (HasarID) REFERENCES hasar.HasarKaydi (HasarID),
+    CONSTRAINT FK_DepozitoHareket_Personel FOREIGN KEY (PersonelID) REFERENCES kiralama.Personel (PersonelID),
     CONSTRAINT CK_DepozitoHareket_HareketTipi CHECK (HareketTipi IN (N'Bloke', N'Çözüm', N'Tahsil', N'Kısmi Tahsil')),
     CONSTRAINT CK_DepozitoHareket_Tutar CHECK (Tutar > 0),
     CONSTRAINT CK_DepozitoHareket_HasarSadeceTahsil CHECK (HasarID IS NULL OR HareketTipi IN (N'Tahsil', N'Kısmi Tahsil'))
 );
 GO
 
-/* ------------------------------------------------------- [26/30] damage.TrafikCezasi */
-CREATE TABLE damage.TrafikCezasi
+/* ------------------------------------------------------- [26/30] hasar.TrafikCezasi */
+CREATE TABLE hasar.TrafikCezasi
 (
     CezaID              INT IDENTITY(1,1)   NOT NULL,
     CezaTutanakNo       VARCHAR(30)         NOT NULL,
@@ -929,10 +929,10 @@ CREATE TABLE damage.TrafikCezasi
     Durum               NVARCHAR(20)        NOT NULL CONSTRAINT DF_TrafikCezasi_Durum DEFAULT (N'Tebliğ Edildi'),
     OdemeID             INT                 NULL,
     CONSTRAINT PK_TrafikCezasi PRIMARY KEY CLUSTERED (CezaID),
-    CONSTRAINT FK_TrafikCezasi_Arac FOREIGN KEY (AracID) REFERENCES fleet.Arac (AracID),
-    CONSTRAINT FK_TrafikCezasi_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES rental.KiralamaSozlesme (SozlesmeID),
-    CONSTRAINT FK_TrafikCezasi_Musteri FOREIGN KEY (MusteriID) REFERENCES rental.Musteri (MusteriID),
-    CONSTRAINT FK_TrafikCezasi_Odeme FOREIGN KEY (OdemeID) REFERENCES rental.Odeme (OdemeID),
+    CONSTRAINT FK_TrafikCezasi_Arac FOREIGN KEY (AracID) REFERENCES filo.Arac (AracID),
+    CONSTRAINT FK_TrafikCezasi_KiralamaSozlesme FOREIGN KEY (SozlesmeID) REFERENCES kiralama.KiralamaSozlesme (SozlesmeID),
+    CONSTRAINT FK_TrafikCezasi_Musteri FOREIGN KEY (MusteriID) REFERENCES kiralama.Musteri (MusteriID),
+    CONSTRAINT FK_TrafikCezasi_Odeme FOREIGN KEY (OdemeID) REFERENCES kiralama.Odeme (OdemeID),
     CONSTRAINT UQ_TrafikCezasi_CezaTutanakNo UNIQUE (CezaTutanakNo),
     CONSTRAINT CK_TrafikCezasi_CezaTuru CHECK (CezaTuru IN (N'Hız İhlali', N'Kırmızı Işık', N'Park İhlali',
                                                             N'HGS/OGS Kaçak Geçiş', N'Emniyet Kemeri',
@@ -946,8 +946,8 @@ CREATE TABLE damage.TrafikCezasi
 );
 GO
 
-/* ----------------------------------------------------------- [27/30] audit.IslemLog */
-CREATE TABLE audit.IslemLog
+/* ----------------------------------------------------------- [27/30] denetim.IslemLog */
+CREATE TABLE denetim.IslemLog
 (
     LogID               BIGINT IDENTITY(1,1)    NOT NULL,
     IslemZamani         DATETIME2(3)            NOT NULL CONSTRAINT DF_IslemLog_IslemZamani DEFAULT (SYSDATETIME()),
@@ -969,8 +969,8 @@ CREATE TABLE audit.IslemLog
 );
 GO
 
-/* ------------------------------------------------------------ [28/30] audit.HataLog */
-CREATE TABLE audit.HataLog
+/* ------------------------------------------------------------ [28/30] denetim.HataLog */
+CREATE TABLE denetim.HataLog
 (
     HataID              BIGINT IDENTITY(1,1)    NOT NULL,
     HataZamani          DATETIME2(3)            NOT NULL CONSTRAINT DF_HataLog_HataZamani DEFAULT (SYSDATETIME()),
@@ -990,8 +990,8 @@ CREATE TABLE audit.HataLog
 );
 GO
 
-/* ----------------------------------------------------------- [29/30] audit.YedekLog */
-CREATE TABLE audit.YedekLog
+/* ----------------------------------------------------------- [29/30] denetim.YedekLog */
+CREATE TABLE denetim.YedekLog
 (
     YedekID             INT IDENTITY(1,1)   NOT NULL,
     VeritabaniAdi       SYSNAME             NOT NULL,
@@ -1015,9 +1015,9 @@ CREATE TABLE audit.YedekLog
 );
 GO
 
-/* --------------------------------------------------- [30/30] audit.ArsivRezervasyon */
+/* --------------------------------------------------- [30/30] denetim.ArsivRezervasyon */
 -- Kasıtlı olarak FK içermez: arşiv, kaynak kayıtlar silinse/değişse de tarihsel kopyayı korumalıdır.
-CREATE TABLE audit.ArsivRezervasyon
+CREATE TABLE denetim.ArsivRezervasyon
 (
     ArsivID                 BIGINT IDENTITY(1,1)    NOT NULL,
     RezervasyonID           INT                     NOT NULL,
@@ -1059,10 +1059,10 @@ SELECT  s.name          AS SemaAdi,
         COUNT(t.object_id) AS TabloSayisi
 FROM    sys.schemas AS s
 JOIN    sys.tables  AS t ON t.schema_id = s.schema_id
-WHERE   s.name IN (N'fleet', N'rental', N'pricing', N'damage', N'audit')
+WHERE   s.name IN (N'filo', N'kiralama', N'fiyatlandirma', N'hasar', N'denetim')
 GROUP BY s.name
-ORDER BY CASE s.name WHEN N'fleet' THEN 1 WHEN N'rental' THEN 2 WHEN N'pricing' THEN 3
-                     WHEN N'damage' THEN 4 ELSE 5 END;
+ORDER BY CASE s.name WHEN N'filo' THEN 1 WHEN N'kiralama' THEN 2 WHEN N'fiyatlandirma' THEN 3
+                     WHEN N'hasar' THEN 4 ELSE 5 END;
 
 -- 4.2 Toplam tablo ve kısıt sayıları
 DECLARE @TabloSayisi INT =
@@ -1070,7 +1070,7 @@ DECLARE @TabloSayisi INT =
     SELECT COUNT(*)
     FROM   sys.tables AS t
     JOIN   sys.schemas AS s ON s.schema_id = t.schema_id
-    WHERE  s.name IN (N'fleet', N'rental', N'pricing', N'damage', N'audit')
+    WHERE  s.name IN (N'filo', N'kiralama', N'fiyatlandirma', N'hasar', N'denetim')
 );
 
 SELECT  @TabloSayisi                                                    AS ToplamTablo,
@@ -1096,7 +1096,7 @@ SELECT  d.name                          AS Veritabani,
 FROM    sys.databases AS d
 CROSS APPLY (SELECT system_type_id
              FROM   AracKiralamaDB.sys.columns
-             WHERE  object_id = OBJECT_ID(N'AracKiralamaDB.fleet.Arac')
+             WHERE  object_id = OBJECT_ID(N'AracKiralamaDB.filo.Arac')
                AND  name = N'EkOzelliklerJson') AS c
 WHERE   d.name = N'AracKiralamaDB';
 GO
