@@ -1,0 +1,17 @@
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Node / Next.js
+node_modules/
+.next/
+.env.local
+*.tsbuildinfo
+
+# İşletim sistemi
+Thumbs.db
+desktop.ini
+.DS_Store
