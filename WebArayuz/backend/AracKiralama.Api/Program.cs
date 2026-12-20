@@ -65,6 +65,8 @@ app.MapDashboardEndpoints();
 app.MapAracEndpoints();
 app.MapFiyatEndpoints();
 app.MapKiralamaEndpoints();
+app.MapIadeEndpoints();
+app.MapMusteriEndpoints();
 app.MapSozlesmeEndpoints();
 app.MapHasarEndpoints();
 app.MapRaporEndpoints();

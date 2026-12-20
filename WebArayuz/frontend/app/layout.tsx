@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import Kenar from "@/components/Kenar";
+import Kabuk from "@/components/Kabuk";
+import { TEMA_BETIGI, TemaSaglayici } from "@/lib/tema";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,12 +11,14 @@ export const metadata: Metadata = {
 
 export default function KokDuzen({ children }: { children: ReactNode }) {
   return (
-    <html lang="tr">
+    <html lang="tr" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: TEMA_BETIGI }} />
+      </head>
       <body>
-        <div className="flex min-h-screen">
-          <Kenar />
-          <main className="min-w-0 flex-1 px-6 py-6 lg:px-10">{children}</main>
-        </div>
+        <TemaSaglayici>
+          <Kabuk>{children}</Kabuk>
+        </TemaSaglayici>
       </body>
     </html>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { gonder, useIslem, useVeri, type Satir } from "@/lib/api";
 import { BilgiKutusu, Buton, HataKutusu, Kart, SayfaBasligi, SqlKutusu, Tablo, Yukleniyor } from "@/components/ui";
 
@@ -83,6 +84,12 @@ export default function SozlesmelerSayfasi() {
               <Buton tur="ikincil" onClick={() => checkOptionDene(s)}>
                 CHECK OPTION testi
               </Buton>
+              <Link
+                href={`/iade?sozlesme=${String(s.SozlesmeID)}`}
+                className="inline-flex items-center rounded-lg bg-teal-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-700"
+              >
+                İade al
+              </Link>
             </div>
           )}
         />

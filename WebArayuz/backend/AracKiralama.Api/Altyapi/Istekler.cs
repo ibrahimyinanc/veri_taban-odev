@@ -40,3 +40,13 @@ public sealed record HasarIstek(
 public sealed record JobIstek(string JobAdi);
 
 public sealed record YedekIstek(string Tur);
+
+public sealed record IadeIstek(
+    int SozlesmeId,
+    int PersonelId,
+    int IadeKm,
+    byte IadeYakit,
+    DateTime? IadeTarihi,
+    int? IadeSubeId,
+    string OdemeYontemi,
+    string? KartSonDortHane);

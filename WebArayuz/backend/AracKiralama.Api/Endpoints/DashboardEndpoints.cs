@@ -50,6 +50,22 @@ public static class DashboardEndpoints
         JOIN   sys.tables AS t ON t.object_id = p.object_id
         WHERE  p.index_id IN (0, 1)
           AND  SCHEMA_NAME(t.schema_id) IN (N'filo', N'kiralama', N'fiyatlandirma', N'hasar', N'denetim');
+
+        -- 5) Son 12 ayın cirosu (Indexed View, NOEXPAND)
+        SELECT  v.Yil, v.Ay, SUM(v.SozlesmeSayisi) AS SozlesmeSayisi, SUM(v.ToplamCiro) AS Ciro
+        FROM    kiralama.vSubeCiroOzeti AS v WITH (NOEXPAND)
+        WHERE   v.Yil * 100 + v.Ay >= YEAR(DATEADD(MONTH, -11, SYSDATETIME())) * 100 + MONTH(DATEADD(MONTH, -11, SYSDATETIME()))
+          AND   v.Yil * 100 + v.Ay <= YEAR(SYSDATETIME()) * 100 + MONTH(SYSDATETIME())
+        GROUP BY v.Yil, v.Ay
+        ORDER BY v.Yil, v.Ay;
+
+        -- 6) Bu yıl şube cirosu (Indexed View, NOEXPAND)
+        SELECT  s.SubeAdi, SUM(v.ToplamCiro) AS Ciro
+        FROM    kiralama.vSubeCiroOzeti AS v WITH (NOEXPAND)
+        JOIN    filo.Sube AS s ON s.SubeID = v.SubeID
+        WHERE   v.Yil = YEAR(SYSDATETIME())
+        GROUP BY s.SubeAdi
+        ORDER BY Ciro DESC;
         """;
 
     public static void MapDashboardEndpoints(this IEndpointRouteBuilder app)
@@ -64,8 +80,10 @@ public static class DashboardEndpoints
             var ozet        = Db.IlkSatir(await sonuc.ReadAsync());
             var sonIslemler = Db.Satirlar(await sonuc.ReadAsync());
             var nesneler    = Db.Satirlar(await sonuc.ReadAsync());
+            var aylikCiro   = Db.Satirlar(await sonuc.ReadAsync());
+            var subeCiro    = Db.Satirlar(await sonuc.ReadAsync());
 
-            return new ApiSonuc(new { aracDurum, ozet, sonIslemler, nesneler }, Sql, null, sw.ElapsedMilliseconds);
+            return new ApiSonuc(new { aracDurum, ozet, sonIslemler, nesneler, aylikCiro, subeCiro }, Sql, null, sw.ElapsedMilliseconds);
         }).WithTags("Dashboard");
     }
 }

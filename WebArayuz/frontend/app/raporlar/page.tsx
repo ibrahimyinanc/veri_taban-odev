@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useVeri } from "@/lib/api";
 import { para } from "@/lib/bicim";
-import { Alan, Cubuk, HataKutusu, Kart, SayfaBasligi, Secim, SqlKutusu, Tablo, Yukleniyor } from "@/components/ui";
+import { Alan, HataKutusu, Kart, SayfaBasligi, Secim, SqlKutusu, Tablo, Yukleniyor } from "@/components/ui";
+import { AlanGrafik, CubukGrafik } from "@/components/grafik";
 
 const AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 
@@ -30,10 +31,22 @@ export default function RaporlarSayfasi() {
     return t;
   }, [ciro.veri]);
 
-  const maxSube = subeToplam[0]?.[1] ?? 0;
-  const maxAy = Math.max(...aylik, 0);
   const haftalar = haftalik.veri ?? [];
-  const maxHafta = Math.max(...haftalar.map((h) => Number(h.HaftalikCiro)), 0);
+  const subeVeri = subeToplam.map(([Sube, Ciro]) => ({ Sube, Ciro }));
+  const ayVeri = aylik.map((Ciro, i) => ({ Ay: AYLAR[i], Ciro }));
+  const haftaVeri = haftalar.map((h) => ({
+    Hafta: new Date(String(h.HaftaBaslangici)).toLocaleDateString("tr-TR", { day: "2-digit", month: "short" }),
+    Ciro: Number(h.HaftalikCiro),
+  }));
+  const hasarVeri = [...(hasar.veri ?? [])].reverse().map((h) => {
+    const d = new Date(String(h.Ay));
+    return {
+      Ay: `${AYLAR[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`,
+      Toplam: Number(h.ToplamMaliyet ?? 0),
+      Sigorta: Number(h.SigortaKarsilanan ?? 0),
+      Musteri: Number(h.MusteriyeYansiyan ?? 0),
+    };
+  });
 
   return (
     <>
@@ -61,27 +74,20 @@ export default function RaporlarSayfasi() {
         <Yukleniyor aktif={ciro.yukleniyor} />
         <div className="grid gap-8 lg:grid-cols-2">
           <div>
-            <h3 className="mb-3 text-xs font-medium text-slate-600">Şubelere göre toplam ciro ({yil})</h3>
-            <div className="space-y-2">
-              {subeToplam.map(([sube, toplam]) => (
-                <Cubuk key={sube} etiket={sube} deger={toplam} max={maxSube} metin={para(toplam)} />
-              ))}
-            </div>
+            <h3 className="mb-2 text-xs font-medium text-slate-500">Şubelere göre toplam ciro ({yil})</h3>
+            <CubukGrafik
+              veri={subeVeri}
+              x="Sube"
+              seriler={[{ anahtar: "Ciro", ad: "Ciro", renkSirasi: 0 }]}
+              bicim={para}
+              yatay
+              yukseklik={Math.max(240, subeVeri.length * 30)}
+              etiketGenisligi={140}
+            />
           </div>
           <div>
-            <h3 className="mb-3 text-xs font-medium text-slate-600">Aylara göre toplam ciro ({yil})</h3>
-            <div className="flex h-48 items-end gap-1.5">
-              {aylik.map((t, i) => (
-                <div key={i} className="flex flex-1 flex-col items-center gap-1">
-                  <div
-                    className="w-full rounded-t bg-teal-600"
-                    style={{ height: `${maxAy ? Math.max(1, (t / maxAy) * 100) : 0}%` }}
-                    title={para(t)}
-                  />
-                  <span className="text-[10px] text-slate-500">{AYLAR[i]}</span>
-                </div>
-              ))}
-            </div>
+            <h3 className="mb-2 text-xs font-medium text-slate-500">Aylara göre toplam ciro ({yil})</h3>
+            <CubukGrafik veri={ayVeri} x="Ay" seriler={[{ anahtar: "Ciro", ad: "Ciro", renkSirasi: 0 }]} bicim={para} yukseklik={260} />
           </div>
         </div>
         <details className="mt-6">
@@ -96,16 +102,7 @@ export default function RaporlarSayfasi() {
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Kart baslik="Haftalık kiralama trendi — DATE_BUCKET" aciklama="Son 26 hafta, tüm şubeler">
           <HataKutusu hata={haftalik.hata} />
-          <div className="flex h-40 items-end gap-0.5">
-            {haftalar.map((h) => (
-              <div
-                key={String(h.HaftaBaslangici)}
-                className="flex-1 rounded-t bg-sky-600/80"
-                style={{ height: `${maxHafta ? Math.max(1, (Number(h.HaftalikCiro) / maxHafta) * 100) : 0}%` }}
-                title={`${new Date(String(h.HaftaBaslangici)).toLocaleDateString("tr-TR")}: ${para(h.HaftalikCiro)} · ${String(h.SozlesmeSayisi)} sözleşme`}
-              />
-            ))}
-          </div>
+          <AlanGrafik veri={haftaVeri} x="Hafta" y="Ciro" ad="Haftalık ciro" bicim={para} yukseklik={240} />
           <details className="mt-4">
             <summary className="cursor-pointer text-xs text-slate-600">Tabloyu göster</summary>
             <div className="mt-2">
@@ -117,7 +114,23 @@ export default function RaporlarSayfasi() {
 
         <Kart baslik="Aylık hasar maliyeti — DATETRUNC" aciklama="Son 12 ay">
           <HataKutusu hata={hasar.hata} />
-          <Tablo satirlar={hasar.veri} />
+          <CubukGrafik
+            veri={hasarVeri}
+            x="Ay"
+            seriler={[
+              { anahtar: "Toplam", ad: "Toplam maliyet", renkSirasi: 0 },
+              { anahtar: "Sigorta", ad: "Sigortanın karşıladığı", renkSirasi: 1 },
+              { anahtar: "Musteri", ad: "Müşteriye yansıyan", renkSirasi: 2 },
+            ]}
+            bicim={para}
+            yukseklik={240}
+          />
+          <details className="mt-4">
+            <summary className="cursor-pointer text-xs text-slate-600">Tabloyu göster</summary>
+            <div className="mt-2">
+              <Tablo satirlar={hasar.veri} />
+            </div>
+          </details>
           <SqlKutusu sonuc={hasar.sonuc} />
         </Kart>
       </div>
