@@ -778,19 +778,23 @@ GO
         iki personel aynı sözleşmeyi aynı anda iade alamaz.
      2) Gecikme cezası   : 59 dk tolerans; GünlükÜcret × GecikmeGünü × 1.50
                            (müşterinin bir önceki sözleşmesi de geç kaldıysa × 2.00)
-                           — ay sonu kontrolündeki (07_Cursor.sql) kuralla birebir aynı.
+                           — "önceki sözleşme geç mi" tanımı ay sonu kontrolüyle (07_Cursor.sql) birebir aynı:
+                             geç iade edilmiş VEYA hâlâ açık ve planlanan bitişi geçmiş.
+                           Tahsil edilen = toplam ceza − bu sözleşme için DAHA ÖNCE ÖDENMİŞ gecikme cezası.
+                           (Ay sonu job'u cezayı sözleşmeye yazar ama ödeme almaz; o tutar da iadede tahsil edilir.)
      3) Km aşım ücreti   : kategori GunlukKmLimiti × kiralama günü aşılırsa, aşan km × KmAsimUcreti
      4) Yakıt farkı      : BaslangicYakit − IadeYakit (yüzde) × @YakitYuzdeUcreti
      5) Ek tahsilatlar   : kiralama.Odeme ('Ceza' ve 'Ek Hizmet' tipinde)
-     6) Depozito         : müşteri kusurlu AÇIK hasar varsa kusur oranı kadarı tahsil,
-                           kalanı çözülür (kiralama.DepozitoHareket)
+     6) Depozito         : müşteri kusurlu AÇIK hasarların HEPSİ için müşteri payı tahsil edilir
+                           (maliyet × kusur oranı; sigortalıysa bunun %20'si), büyükten küçüğe,
+                           depozito yettiği kadar; kalan depozito çözülür
      7) Araç             : km / yakıt / şube güncellenir; Kirada -> Müsait
                            (trigger aracı Bakımda / Hizmet Dışı yaptıysa durum korunur)
                            15.000 km bakım eşiği aşıldıysa Periyodik bakım planlanır ve araç Bakımda olur
      8) Sadakat puanı, denetim.IslemLog (eski/yeni değer JSON)
 
    SET XACT_ABORT ON + TRY/CATCH + XACT_STATE() + 1205/3960 için yeniden deneme.
-   Hata kodları: 50601–50610
+   Hata kodları: 50601–50611
    ===================================================================================== */
 CREATE OR ALTER PROCEDURE kiralama.usp_AracIadeAl
     @SozlesmeID         INT,
@@ -825,17 +829,18 @@ BEGIN
             @Baslangic DATETIME2(3), @Planlanan DATETIME2(3), @BaslangicKm INT, @BaslangicYakit TINYINT,
             @GunlukUcret DECIMAL(19,2), @MevcutCeza DECIMAL(19,2), @HedefSubeID INT,
             @GunlukKmLimiti SMALLINT, @KmAsimUcreti DECIMAL(19,2),
-            @AracKm INT, @SonBakimKm INT;
+            @AracKm INT, @SonBakimKm INT, @MusteriTipi NVARCHAR(10);
 
     DECLARE @KiralamaGun INT, @GecikmeDakika INT, @GecikmeGun INT = 0, @OncekiGec BIT = 0,
             @Carpan DECIMAL(4,2) = 1.50,
-            @GecikmeCezasi DECIMAL(19,2) = 0, @EkCeza DECIMAL(19,2) = 0,
+            @GecikmeCezasi DECIMAL(19,2) = 0, @EkCeza DECIMAL(19,2) = 0, @OdenmisCeza DECIMAL(19,2) = 0,
             @IzinliKm INT = NULL, @AsanKm INT = 0, @KmUcreti DECIMAL(19,2) = 0,
             @EksikYakit INT = 0, @YakitUcreti DECIMAL(19,2) = 0,
             @BlokeKalan DECIMAL(19,2) = 0, @HasarTahsil DECIMAL(19,2) = 0, @HasarID INT = NULL,
             @YeniAracDurum NVARCHAR(20), @EskiAracDurum NVARCHAR(20), @BakimPlanlandi BIT = 0;
 
     DECLARE @Deneme INT = 0, @MaxDeneme INT = 3, @Basarili BIT = 0, @HataNo INT, @XactDurum SMALLINT;
+    DECLARE @HasarTahsilleri TABLE (HasarID INT NOT NULL, Tutar DECIMAL(19,2) NOT NULL);
 
     BEGIN TRY
         /* =========== A. TRANSACTION DIŞI ÖN DOĞRULAMALAR (RCSI, kilitsiz) =========== */
@@ -864,8 +869,9 @@ BEGIN
         SET @Deneme += 1;
         -- Yeniden denemede önceki turdan kalan değerler kullanılmasın
         SELECT @MusteriID = NULL, @OncekiGec = 0, @GecikmeGun = 0, @Carpan = 1.50, @GecikmeCezasi = 0,
-               @EkCeza = 0, @IzinliKm = NULL, @AsanKm = 0, @KmUcreti = 0, @EksikYakit = 0, @YakitUcreti = 0,
-               @BlokeKalan = 0, @HasarTahsil = 0, @HasarID = NULL, @BakimPlanlandi = 0;
+               @EkCeza = 0, @OdenmisCeza = 0, @IzinliKm = NULL, @AsanKm = 0, @KmUcreti = 0, @EksikYakit = 0,
+               @YakitUcreti = 0, @BlokeKalan = 0, @HasarTahsil = 0, @HasarID = NULL, @BakimPlanlandi = 0;
+        DELETE FROM @HasarTahsilleri;
         BEGIN TRY
             BEGIN TRANSACTION;
 
@@ -885,8 +891,10 @@ BEGIN
                     @KmAsimUcreti   = kt.KmAsimUcreti,
                     @AracKm         = a.Kilometre,
                     @SonBakimKm     = a.SonBakimKm,
-                    @EskiAracDurum  = a.Durum
+                    @EskiAracDurum  = a.Durum,
+                    @MusteriTipi    = mu.MusteriTipi
             FROM    kiralama.KiralamaSozlesme AS k WITH (UPDLOCK)
+            JOIN    kiralama.Musteri  AS mu ON mu.MusteriID  = k.MusteriID
             JOIN    filo.Arac         AS a  ON a.AracID      = k.AracID
             JOIN    filo.Model        AS mo ON mo.ModelID    = a.ModelID
             JOIN    filo.AracKategori AS kt ON kt.KategoriID = mo.KategoriID
@@ -904,17 +912,26 @@ BEGIN
                 THROW 50609, N'İade kilometresi gerçekçi değil (tek kiralamada 20.000 km üzeri).', 1;
             IF NOT EXISTS (SELECT 1 FROM filo.Sube WHERE SubeID = @HedefSubeID AND AktifMi = 1)
                 THROW 50610, N'İade şubesi bulunamadı veya aktif değil.', 1;
+            -- usp_AracKiralaVeOde'deki 50209 kuralıyla aynı
+            IF @OdemeYontemi = N'Cari Hesap' AND @MusteriTipi <> N'Kurumsal'
+                THROW 50611, N'Cari hesap ile ödeme yalnızca kurumsal müşteriler içindir.', 1;
 
             /* 2) Gecikme cezası (59 dk tolerans) */
             SET @GecikmeDakika = DATEDIFF(MINUTE, @Planlanan, @IadeTarihi);
             IF @GecikmeDakika > 59
             BEGIN
+                -- Önceki sözleşme: geç iade edildiyse VEYA hâlâ açık ve süresi geçmişse "geç" sayılır
+                -- (usp_AySonuKontrol_Cursor / _SetBased ile aynı tanım ve aynı sıralama)
                 SELECT TOP (1)
-                       @OncekiGec = CASE WHEN p.GercekIadeTarihi > p.PlanlananBitisTarihi THEN 1 ELSE 0 END
+                       @OncekiGec = CASE WHEN p.GercekIadeTarihi > p.PlanlananBitisTarihi
+                                           OR (p.GercekIadeTarihi IS NULL
+                                               AND p.Durum IN (N'Aktif', N'Gecikmede')
+                                               AND p.PlanlananBitisTarihi < @IadeTarihi)
+                                         THEN 1 ELSE 0 END
                 FROM   kiralama.KiralamaSozlesme AS p
                 WHERE  p.MusteriID = @MusteriID
-                  AND  p.SozlesmeID <> @SozlesmeID
-                  AND  p.BaslangicTarihi < @Baslangic
+                  AND  (p.BaslangicTarihi < @Baslangic
+                        OR (p.BaslangicTarihi = @Baslangic AND p.SozlesmeID < @SozlesmeID))
                 ORDER BY p.BaslangicTarihi DESC, p.SozlesmeID DESC;
 
                 SET @Carpan        = CASE WHEN @OncekiGec = 1 THEN 2.00 ELSE 1.50 END;
@@ -922,9 +939,21 @@ BEGIN
                 SET @GecikmeCezasi = CAST(@GunlukUcret * @GecikmeGun * @Carpan AS DECIMAL(19,2));
             END;
 
-            -- Ay sonu kontrolü daha önce ceza yazdıysa yalnızca fark tahsil edilir
+            -- Ay sonu kontrolü sözleşmeye daha yüksek bir ceza yazdıysa o korunur
             SET @GecikmeCezasi = GREATEST(@GecikmeCezasi, @MevcutCeza);
-            SET @EkCeza        = @GecikmeCezasi - @MevcutCeza;
+
+            -- Tahsil edilecek = toplam ceza − bu sözleşme için daha önce alınmış gecikme cezası ödemeleri.
+            -- Ay sonu job'u GecikmeCezasi'ni yazar ama Odeme kaydı açmaz; bu yüzden fark
+            -- sözleşmedeki tutara göre değil, gerçekten ödenmiş tutara göre hesaplanır.
+            -- Trafik cezası ödemeleri de 'Ceza' tipindedir; hasar.TrafikCezasi'na bağlı olanlar sayılmaz.
+            SELECT @OdenmisCeza = ISNULL(SUM(o.Tutar), 0)
+            FROM   kiralama.Odeme AS o
+            WHERE  o.SozlesmeID = @SozlesmeID
+              AND  o.OdemeTipi  = N'Ceza'
+              AND  o.Durum IN (N'Başarılı', N'Beklemede')
+              AND  NOT EXISTS (SELECT 1 FROM hasar.TrafikCezasi AS tc WHERE tc.OdemeID = o.OdemeID);
+
+            SET @EkCeza = GREATEST(0, @GecikmeCezasi - @OdenmisCeza);
 
             /* 3) Km aşımı: izinli km = günlük limit × kiralama günü (en az 1 gün) */
             SET @KiralamaGun = GREATEST(1, CAST(CEILING(DATEDIFF(MINUTE, @Baslangic, @IadeTarihi) / 1440.0) AS INT));
@@ -984,24 +1013,40 @@ BEGIN
 
             IF @BlokeKalan > 0
             BEGIN
-                -- Müşteri kusurlu, kapanmamış hasar: kusur oranı kadar tahmini maliyet depozitodan tahsil edilir
-                SELECT TOP (1)
-                       @HasarID     = h.HasarID,
-                       @HasarTahsil = CAST(LEAST(@BlokeKalan,
-                                                 ISNULL(h.GerceklesenMaliyet, h.TahminiMaliyet) * h.MusteriKusurOrani / 100.0)
-                                           AS DECIMAL(19,2))
-                FROM   hasar.HasarKaydi AS h
-                WHERE  h.SozlesmeID = @SozlesmeID
-                  AND  h.Durum <> N'Kapandı'
-                  AND  h.MusteriKusurOrani > 0
-                  AND  h.SigortaKarsiladiMi = 0
-                ORDER BY h.TahminiMaliyet DESC;
+                -- Müşteri kusurlu, kapanmamış HASARLARIN HEPSİ: müşteri payı depozitodan tahsil edilir.
+                -- Müşteri payı = maliyet × kusur oranı; sigortalı hasarda bunun %20'si (katılım payı).
+                -- (hasar.vAylikHasarMaliyeti ve 11_Sentetik_Veri.sql ile aynı kural)
+                -- Büyük paydan küçüğe sıralanır; yürüyen toplam (SUM() OVER) depozitoyu aşınca durulur.
+                -- Hareket tipi: payın tamamı alındıysa 'Tahsil', depozito yetmediyse 'Kısmi Tahsil'.
+                WITH Pay AS
+                (
+                    SELECT h.HasarID,
+                           CAST(ISNULL(h.GerceklesenMaliyet, h.TahminiMaliyet) * h.MusteriKusurOrani / 100.0
+                                * CASE WHEN h.SigortaKarsiladiMi = 1 THEN 0.20 ELSE 1.0 END
+                                AS DECIMAL(19,2)) AS MusteriPayi
+                    FROM   hasar.HasarKaydi AS h
+                    WHERE  h.SozlesmeID = @SozlesmeID
+                      AND  h.Durum <> N'Kapandı'
+                      AND  h.MusteriKusurOrani > 0
+                ),
+                Sirali AS
+                (
+                    SELECT HasarID, MusteriPayi,
+                           SUM(MusteriPayi) OVER (ORDER BY MusteriPayi DESC, HasarID
+                                                  ROWS UNBOUNDED PRECEDING) - MusteriPayi AS OncekiToplam
+                    FROM   Pay
+                    WHERE  MusteriPayi > 0
+                )
+                INSERT INTO kiralama.DepozitoHareket (SozlesmeID, HasarID, HareketTipi, Tutar, PersonelID, Aciklama)
+                OUTPUT inserted.HasarID, inserted.Tutar INTO @HasarTahsilleri (HasarID, Tutar)
+                SELECT @SozlesmeID, s.HasarID,
+                       CASE WHEN s.MusteriPayi <= @BlokeKalan - s.OncekiToplam THEN N'Tahsil' ELSE N'Kısmi Tahsil' END,
+                       LEAST(s.MusteriPayi, @BlokeKalan - s.OncekiToplam),
+                       @PersonelID, N'İadede hasar bedeli depozitodan tahsil edildi'
+                FROM   Sirali AS s
+                WHERE  s.OncekiToplam < @BlokeKalan;
 
-                IF @HasarTahsil > 0
-                    INSERT INTO kiralama.DepozitoHareket (SozlesmeID, HasarID, HareketTipi, Tutar, PersonelID, Aciklama)
-                    VALUES (@SozlesmeID, @HasarID,
-                            CASE WHEN @HasarTahsil >= @BlokeKalan THEN N'Tahsil' ELSE N'Kısmi Tahsil' END,
-                            @HasarTahsil, @PersonelID, N'İadede hasar bedeli depozitodan tahsil edildi');
+                SET @HasarTahsil = ISNULL((SELECT SUM(Tutar) FROM @HasarTahsilleri), 0);
 
                 SET @IadeEdilenDepozito = @BlokeKalan - @HasarTahsil;
 
@@ -1092,6 +1137,7 @@ BEGIN
             @GecikmeGun         AS GecikmeGun,
             @Carpan             AS GecikmeCarpani,
             @GecikmeCezasi      AS GecikmeCezasi,
+            @OdenmisCeza        AS DahaOnceOdenenCeza,
             @EkCeza             AS TahsilEdilenCeza,
             @EkTahsilat         AS EkTahsilat,
             @HasarTahsil        AS DepozitodanHasarTahsil,

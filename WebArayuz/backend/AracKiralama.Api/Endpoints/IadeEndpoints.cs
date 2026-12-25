@@ -34,6 +34,7 @@ public static class IadeEndpoints
                     kt.GunlukKmLimiti, kt.KmAsimUcreti,
                     k.NetTutar, k.GecikmeCezasi, k.Durum,
                     CASE WHEN k.PlanlananBitisTarihi < SYSDATETIME() THEN 1 ELSE 0 END AS GecikmisMi,
+                    oc.OdenmisCeza,
                     dep.BlokeDepozito,
                     hs.AcikHasarSayisi
             FROM    kiralama.KiralamaSozlesme AS k
@@ -45,6 +46,12 @@ public static class IadeEndpoints
             JOIN    filo.Sube            AS s  ON s.SubeID      = k.IadeSubeID
             OUTER APPLY (SELECT ISNULL(SUM(CASE WHEN d.HareketTipi = N'Bloke' THEN d.Tutar ELSE -d.Tutar END), 0) AS BlokeDepozito
                          FROM kiralama.DepozitoHareket AS d WHERE d.SozlesmeID = k.SozlesmeID) AS dep
+            -- Bu sözleşme için daha önce ödenmiş gecikme cezası (trafik cezası ödemeleri hariç)
+            OUTER APPLY (SELECT ISNULL(SUM(o.Tutar), 0) AS OdenmisCeza
+                         FROM kiralama.Odeme AS o
+                         WHERE o.SozlesmeID = k.SozlesmeID AND o.OdemeTipi = N'Ceza'
+                           AND o.Durum IN (N'Başarılı', N'Beklemede')
+                           AND NOT EXISTS (SELECT 1 FROM hasar.TrafikCezasi AS tc WHERE tc.OdemeID = o.OdemeID)) AS oc
             OUTER APPLY (SELECT COUNT(*) AS AcikHasarSayisi
                          FROM hasar.HasarKaydi AS h WHERE h.SozlesmeID = k.SozlesmeID AND h.Durum <> N'Kapandı') AS hs
             WHERE   k.Durum IN (N'Aktif', N'Gecikmede')

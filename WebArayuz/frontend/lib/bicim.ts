@@ -7,7 +7,7 @@ export function bicimle(deger: unknown, anahtar = ""): string {
   if (typeof deger === "boolean") return deger ? "Evet" : "Hayır";
   if (typeof deger === "number") {
     if (/(ID|Yil|^Ay|^Oturum|Numarasi|No|Satiri|ModelYili)$/.test(anahtar)) return String(deger);
-    if (/(Tutar|Fiyat|Ciro|Ucret|Maliyet|Cezasi|Karsilanan|Yansiyan)/i.test(anahtar)) return para(deger);
+    if (/(Tutar|Fiyat|Ciro|Ucret|Maliyet|Cezasi|Karsilanan|Yansiyan|Kalan)/i.test(anahtar)) return para(deger);
     if (/(MiKati|Mi|Acik)$/.test(anahtar) && (deger === 0 || deger === 1)) return deger === 1 ? "Evet" : "Hayır";
     return sayi.format(deger);
   }

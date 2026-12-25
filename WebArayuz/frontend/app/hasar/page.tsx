@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { gonder, sorguDizesi, useIslem, useVeri, type Satir } from "@/lib/api";
-import { jsonGuzel } from "@/lib/bicim";
+import { jsonGuzel, para } from "@/lib/bicim";
 import {
   Alan, BilgiKutusu, Buton, DurumRozeti, Girdi, HataKutusu, Kart, SayfaBasligi, Secim, SqlKutusu, Tablo,
 } from "@/components/ui";
@@ -20,6 +20,8 @@ export default function HasarSayfasi() {
   const [tur, setTur] = useState("Çarpma");
   const [maliyet, setMaliyet] = useState("45000");
   const [aciklama, setAciklama] = useState("Sunum demosu: ön tampon ve far grubu hasarlı");
+  const [kusur, setKusur] = useState("100");
+  const [sigorta, setSigorta] = useState(false);
   const kayit = useIslem<HasarSonuc>();
   const sonHasarlar = useVeri("/api/hasar/son");
 
@@ -33,6 +35,8 @@ export default function HasarSayfasi() {
           tur,
           aciklama,
           tahminiMaliyet: Number(maliyet),
+          musteriKusurOrani: Number(kusur || 0),
+          sigortaKarsiladiMi: sigorta,
         }),
       )
       .then(() => {
@@ -84,7 +88,14 @@ export default function HasarSayfasi() {
               <Alan etiket="Tahmini maliyet (TL)">
                 <Girdi type="number" min={0} value={maliyet} onChange={(e) => setMaliyet(e.target.value)} />
               </Alan>
+              <Alan etiket="Müşteri kusur oranı (%)">
+                <Girdi type="number" min={0} max={100} value={kusur} onChange={(e) => setKusur(e.target.value)} />
+              </Alan>
             </div>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={sigorta} onChange={(e) => setSigorta(e.target.checked)} />
+              Sigorta karşılıyor (müşteriye kusur payının yalnızca %20'si yansır)
+            </label>
             <Alan etiket="Açıklama">
               <Girdi value={aciklama} onChange={(e) => setAciklama(e.target.value)} />
             </Alan>
@@ -93,6 +104,8 @@ export default function HasarSayfasi() {
             </Buton>
             <p className="text-xs text-slate-500">
               Hafif veya Orta hasarda trigger araç durumunu değiştirmez. Farkı görmek için iki seviyeyi de deneyin.
+              Araç kiradaysa hasar açık sözleşmesine ve müşterisine bağlanır; müşteri payı iadede depozitodan tahsil edilir.
+              Kirada değilse kusur oranı 0 kabul edilir.
             </p>
             <HataKutusu hata={kayit.hata} />
           </div>
@@ -110,6 +123,12 @@ export default function HasarSayfasi() {
                 <DurumRozeti durum={String(a?.YeniDurum ?? "")} />
                 <span className="text-xs text-slate-500">HasarID {String(a?.HasarID ?? "")}</span>
               </div>
+              <BilgiKutusu>
+                {a?.SozlesmeNo
+                  ? <>Sözleşme <b>{String(a.SozlesmeNo)}</b> ile ilişkilendirildi · kusur %{String(a.MusteriKusurOrani)}
+                      {a.SigortaKarsiladiMi ? " · sigortalı" : ""} · tahmini müşteri payı <b>{para(a.TahminiMusteriPayi)}</b> (iadede depozitodan tahsil edilir)</>
+                  : "Araçta açık sözleşme yok; hasar şirket adına kaydedildi (müşteri payı yok)."}
+              </BilgiKutusu>
               {a?.OncekiDurum === a?.YeniDurum && (
                 <BilgiKutusu tur="uyari">Araç durumu değişmedi (hafif/orta hasar ya da araç zaten bu durumdaydı).</BilgiKutusu>
               )}

@@ -59,8 +59,12 @@ public static class TanimEndpoints
                     m.MusteriTipi,
                     km.FirmaUnvani,
                     m.Eposta,
-                    DATEDIFF(YEAR, m.DogumTarihi, SYSDATETIME())   AS Yas,
-                    DATEDIFF(YEAR, m.EhliyetAlisTarihi, SYSDATETIME()) AS EhliyetYili,
+                    DATEDIFF(YEAR, m.DogumTarihi, SYSDATETIME())
+                      - CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, m.DogumTarihi, SYSDATETIME()), m.DogumTarihi)
+                                  > CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END AS Yas,
+                    DATEDIFF(YEAR, m.EhliyetAlisTarihi, SYSDATETIME())
+                      - CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, m.EhliyetAlisTarihi, SYSDATETIME()), m.EhliyetAlisTarihi)
+                                  > CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END AS EhliyetYili,
                     m.KaraListedeMi,
                     m.SadakatPuani
             FROM    kiralama.Musteri AS m

@@ -44,7 +44,8 @@ public static class RaporEndpoints
                     SUM(HasarSayisi)        AS HasarSayisi,
                     SUM(ToplamMaliyet)      AS ToplamMaliyet,
                     SUM(SigortaKarsilanan)  AS SigortaKarsilanan,
-                    SUM(MusteriyeYansiyan)  AS MusteriyeYansiyan
+                    SUM(MusteriyeYansiyan)  AS MusteriyeYansiyan,
+                    SUM(SirketeKalan)       AS SirketeKalan
             FROM    hasar.vAylikHasarMaliyeti
             GROUP BY Ay
             ORDER BY Ay DESC;

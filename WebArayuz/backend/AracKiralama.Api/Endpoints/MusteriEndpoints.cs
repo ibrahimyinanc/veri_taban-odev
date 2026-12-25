@@ -45,10 +45,15 @@ public static class MusteriEndpoints
         SELECT  m.MusteriID, m.MusteriTipi, m.Ad, m.Soyad,
                 CASE WHEN m.TCKimlikNo IS NOT NULL THEN N'*******' + RIGHT(m.TCKimlikNo, 4) END AS TCKimlikNo,
                 m.PasaportNo, m.Uyruk, m.DogumTarihi,
-                DATEDIFF(YEAR, m.DogumTarihi, SYSDATETIME())          AS Yas,
+                -- DATEDIFF(YEAR) yalnızca yıl farkıdır; doğum günü henüz gelmediyse 1 çıkarılır
+                DATEDIFF(YEAR, m.DogumTarihi, SYSDATETIME())
+                  - CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, m.DogumTarihi, SYSDATETIME()), m.DogumTarihi)
+                              > CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END AS Yas,
                 m.Eposta, m.Telefon, m.Sehir, m.Adres,
                 m.EhliyetSinifi, m.EhliyetAlisTarihi,
-                DATEDIFF(YEAR, m.EhliyetAlisTarihi, SYSDATETIME())    AS EhliyetYili,
+                DATEDIFF(YEAR, m.EhliyetAlisTarihi, SYSDATETIME())
+                  - CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, m.EhliyetAlisTarihi, SYSDATETIME()), m.EhliyetAlisTarihi)
+                              > CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END AS EhliyetYili,
                 m.KaraListedeMi, m.KaraListeNedeni, m.SadakatPuani, m.KayitTarihi,
                 km.FirmaUnvani, km.VergiDairesi, km.Sektor, km.YetkiliAdSoyad,
                 km.IndirimOrani, km.KrediLimiti

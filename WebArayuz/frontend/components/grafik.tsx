@@ -52,12 +52,15 @@ function Ipucu({
   label,
   bicim,
   baslikBicim,
+  toplamGoster,
 }: {
   active?: boolean;
   payload?: IpucuSatiri[];
   label?: string | number;
   bicim: (d: number) => string;
   baslikBicim?: (l: string) => string;
+  /** Yığılmış grafikte parçaların toplamını da göster */
+  toplamGoster?: boolean;
 }) {
   if (!active || !payload?.length) return null;
   const baslik = label !== undefined ? String(label) : String(payload[0].name ?? "");
@@ -71,6 +74,12 @@ function Ipucu({
           <span className="ml-auto pl-3 font-medium tabular-nums text-slate-900">{bicim(Number(p.value))}</span>
         </div>
       ))}
+      {toplamGoster && payload.length > 1 && (
+        <div className="mt-1 flex items-center gap-2 border-t border-slate-200 pt-1 font-medium text-slate-900">
+          <span>Toplam</span>
+          <span className="ml-auto pl-3 tabular-nums">{bicim(payload.reduce((t, p) => t + Number(p.value ?? 0), 0))}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -200,7 +209,7 @@ export function CubukGrafik<T extends Record<string, unknown>>({
             <YAxis tickFormatter={kisaBicim} tick={{ fill: r.eksen, fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
           </>
         )}
-        <Tooltip cursor={{ fill: r.imlec }} content={(p) => <Ipucu {...(p as object)} bicim={bicim} />} />
+        <Tooltip cursor={{ fill: r.imlec }} content={(p) => <Ipucu {...(p as object)} bicim={bicim} toplamGoster={yigin} />} />
         {cokSeri && <Legend content={(p) => <Lejant payload={p.payload as { value: string; color: string }[]} />} />}
         {seriler.map((s, i) => {
           const sonYigin = !yigin || i === seriler.length - 1;

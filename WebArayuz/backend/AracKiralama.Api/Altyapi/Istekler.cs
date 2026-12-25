@@ -35,7 +35,9 @@ public sealed record HasarIstek(
     string Seviye,
     string Tur,
     string? Aciklama,
-    decimal TahminiMaliyet);
+    decimal TahminiMaliyet,
+    decimal MusteriKusurOrani = 0,
+    bool SigortaKarsiladiMi = false);
 
 public sealed record JobIstek(string JobAdi);
 

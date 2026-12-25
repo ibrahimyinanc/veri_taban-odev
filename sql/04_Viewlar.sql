@@ -214,6 +214,17 @@ GO
    1.5 hasar.vAylikHasarMaliyeti — Rapor View: DATETRUNC
    >> Ders 6 — DATETRUNC (takvim sınırına kırpma) + Ders 7 — rapor view'ı
    DATETRUNC(MONTH, tarih): tarihi ayın ilk anına keser (2026-03-17 14:22 -> 2026-03-01 00:00).
+
+   MALİYET PAYLAŞIMI (her hasarın maliyeti üç paya ayrılır, payların toplamı = ToplamMaliyet):
+     Maliyet         = GerceklesenMaliyet, henüz yoksa TahminiMaliyet
+     MüşteriPayı     = Maliyet × MusteriKusurOrani / 100
+                       sigortalı hasarda bunun yalnızca %20'si (katılım payı) müşteriye yansır
+     Sigorta         = sigortalıysa Maliyet − MüşteriPayı, değilse 0
+     ŞirketeKalan    = sigortasızsa Maliyet − MüşteriPayı, değilse 0
+   Aynı kural 11_Sentetik_Veri.sql'deki depozito tahsilatında ve 06_Prosedurler.sql'deki
+   usp_AracIadeAl'da da kullanılır.
+   (Önceki sürümde sigortalı hasarın tamamı sigortaya yazılıp müşteri payı ayrıca sayılıyordu;
+    aynı tutar iki kez toplandığı için Sigorta + Müşteri, toplam maliyeti aşabiliyordu.)
    ------------------------------------------------------------------------------------- */
 CREATE OR ALTER VIEW hasar.vAylikHasarMaliyeti
 AS
@@ -222,13 +233,18 @@ SELECT  DATETRUNC(MONTH, h.HasarTarihi)                                     AS A
         h.HasarSeviyesi,
         COUNT_BIG(*)                                                        AS HasarSayisi,
         SUM(h.TahminiMaliyet)                                               AS ToplamTahminiMaliyet,
-        SUM(COALESCE(h.GerceklesenMaliyet, h.TahminiMaliyet))               AS ToplamMaliyet,
+        SUM(mm.Maliyet)                                                     AS ToplamMaliyet,
         SUM(CASE WHEN h.SigortaKarsiladiMi = 1
-                 THEN COALESCE(h.GerceklesenMaliyet, h.TahminiMaliyet)
-                 ELSE 0 END)                                                AS SigortaKarsilanan,
-        SUM(CAST(COALESCE(h.GerceklesenMaliyet, h.TahminiMaliyet)
-                 * h.MusteriKusurOrani / 100.0 AS DECIMAL(19,2)))           AS MusteriyeYansiyan
+                 THEN mm.Maliyet - mp.MusteriPayi ELSE 0 END)               AS SigortaKarsilanan,
+        SUM(mp.MusteriPayi)                                                 AS MusteriyeYansiyan,
+        SUM(CASE WHEN h.SigortaKarsiladiMi = 0
+                 THEN mm.Maliyet - mp.MusteriPayi ELSE 0 END)               AS SirketeKalan
 FROM    hasar.HasarKaydi  AS h
+-- CROSS APPLY ile ara hesaplar bir kez yazılır, aşağıda isimleriyle kullanılır
+CROSS APPLY (SELECT COALESCE(h.GerceklesenMaliyet, h.TahminiMaliyet) AS Maliyet) AS mm
+CROSS APPLY (SELECT CAST(mm.Maliyet * h.MusteriKusurOrani / 100.0
+                         * CASE WHEN h.SigortaKarsiladiMi = 1 THEN 0.20 ELSE 1.0 END
+                         AS DECIMAL(19,2)) AS MusteriPayi) AS mp
 JOIN    filo.Arac         AS a ON a.AracID     = h.AracID
 JOIN    filo.Model        AS m ON m.ModelID    = a.ModelID
 JOIN    filo.AracKategori AS k ON k.KategoriID = m.KategoriID

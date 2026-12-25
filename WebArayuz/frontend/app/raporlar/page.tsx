@@ -42,9 +42,9 @@ export default function RaporlarSayfasi() {
     const d = new Date(String(h.Ay));
     return {
       Ay: `${AYLAR[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`,
-      Toplam: Number(h.ToplamMaliyet ?? 0),
       Sigorta: Number(h.SigortaKarsilanan ?? 0),
       Musteri: Number(h.MusteriyeYansiyan ?? 0),
+      Sirket: Number(h.SirketeKalan ?? 0),
     };
   });
 
@@ -112,17 +112,18 @@ export default function RaporlarSayfasi() {
           <SqlKutusu sonuc={haftalik.sonuc} />
         </Kart>
 
-        <Kart baslik="Aylık hasar maliyeti — DATETRUNC" aciklama="Son 12 ay">
+        <Kart baslik="Aylık hasar maliyeti — DATETRUNC" aciklama="Son 12 ay · sütun yüksekliği = toplam maliyet; maliyeti kim üstlendi?">
           <HataKutusu hata={hasar.hata} />
           <CubukGrafik
             veri={hasarVeri}
             x="Ay"
             seriler={[
-              { anahtar: "Toplam", ad: "Toplam maliyet", renkSirasi: 0 },
-              { anahtar: "Sigorta", ad: "Sigortanın karşıladığı", renkSirasi: 1 },
-              { anahtar: "Musteri", ad: "Müşteriye yansıyan", renkSirasi: 2 },
+              { anahtar: "Sigorta", ad: "Sigorta", renkSirasi: 0 },
+              { anahtar: "Musteri", ad: "Müşteri", renkSirasi: 1 },
+              { anahtar: "Sirket", ad: "Şirkete kalan", renkSirasi: 2 },
             ]}
             bicim={para}
+            yigin
             yukseklik={240}
           />
           <details className="mt-4">

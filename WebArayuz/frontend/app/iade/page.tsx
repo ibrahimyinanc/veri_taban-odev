@@ -84,9 +84,13 @@ export default function IadeSayfasi() {
     const kmUcret = asan * sayi(secili.KmAsimUcreti);
     const eksikYakit = Math.max(0, sayi(secili.BaslangicYakit) - iadeYakit);
     const yakitUcret = eksikYakit * YAKIT_YUZDE_UCRETI;
+    // Ay sonu job'u sözleşmeye ceza yazmış olabilir (ödeme almadan): yüksek olan geçerli,
+    // tahsil edilecek = toplam ceza − daha önce ödenmiş gecikme cezası (prosedürle aynı kural)
     const mevcutCeza = sayi(secili.GecikmeCezasi);
-    const ekCeza = Math.max(0, gecikme - mevcutCeza);
-    return { kiralamaGun, gecikmeGun, gecikme, ekCeza, kullanilan, limit, asan, kmUcret, eksikYakit, yakitUcret, toplam: ekCeza + kmUcret + yakitUcret };
+    const odenmisCeza = sayi(secili.OdenmisCeza);
+    const toplamCeza = Math.max(gecikme, mevcutCeza);
+    const ekCeza = Math.max(0, toplamCeza - odenmisCeza);
+    return { kiralamaGun, gecikmeGun, gecikme, toplamCeza, odenmisCeza, ekCeza, kullanilan, limit, asan, kmUcret, eksikYakit, yakitUcret, toplam: ekCeza + kmUcret + yakitUcret };
   }, [secili, iadeTarihi, iadeKm, iadeYakit]);
 
   const kartli = yontem === "Kredi Kartı" || yontem === "Banka Kartı";
@@ -116,7 +120,7 @@ export default function IadeSayfasi() {
     <>
       <SayfaBasligi
         baslik="Araç İade"
-        aciklama="Kiralama döngüsünü tamamlar. Tek transaction içinde sözleşme atomik olarak kapatılır; gecikme cezası, km aşımı ve yakıt farkı hesaplanıp tahsil edilir, depozito çözülür (müşteri kusurlu açık hasar varsa kusur oranı kadarı tahsil edilir), araç Müsait'e döner ve 15.000 km bakım eşiği aşıldıysa bakım planlanır."
+        aciklama="Kiralama döngüsünü tamamlar. Tek transaction içinde sözleşme atomik olarak kapatılır; gecikme cezası, km aşımı ve yakıt farkı hesaplanıp tahsil edilir, depozito çözülür (müşteri kusurlu açık hasarların hepsi için müşteri payı tahsil edilir: maliyet × kusur oranı, sigortalı hasarda bunun %20'si), araç Müsait'e döner ve 15.000 km bakım eşiği aşıldıysa bakım planlanır."
         nesneler={["kiralama.usp_AracIadeAl", "OUTPUT parametreleri", "UPDLOCK", "SET XACT_ABORT ON", "DepozitoHareket", "Indexed View otomatik güncellenir"]}
       />
 
@@ -282,7 +286,13 @@ export default function IadeSayfasi() {
                     <Kalem
                       ikon={<AlarmClock className="h-4 w-4" />}
                       baslik="Gecikme"
-                      alt={onHesap.gecikmeGun ? `${onHesap.gecikmeGun} gün × günlük ücret × 1,50` : "Zamanında (59 dk tolerans)"}
+                      alt={
+                        onHesap.toplamCeza > 0
+                          ? `${onHesap.gecikmeGun ? `${onHesap.gecikmeGun} gün × günlük ücret × 1,50` : "Ay sonu kontrolünün yazdığı ceza"}${
+                              onHesap.odenmisCeza > 0 ? ` · ${para(onHesap.odenmisCeza)} önceden ödendi` : ""
+                            }`
+                          : "Zamanında (59 dk tolerans)"
+                      }
                       tutar={onHesap.ekCeza}
                     />
                     <Kalem
@@ -332,6 +342,8 @@ export default function IadeSayfasi() {
                 <Bilgi etiket="Kullanılan km" deger={`${sayi(r.KullanilanKm).toLocaleString("tr-TR")} km`} />
                 <Bilgi etiket="Gecikme" deger={sayi(r.GecikmeGun) ? `${String(r.GecikmeGun)} gün × ${String(r.GecikmeCarpani)}` : "Yok"} />
                 <Bilgi etiket="Gecikme cezası (toplam)" deger={para(r.GecikmeCezasi)} />
+                <Bilgi etiket="Önceden ödenen ceza" deger={para(r.DahaOnceOdenenCeza)} />
+                <Bilgi etiket="Şimdi tahsil edilen ceza" deger={para(r.TahsilEdilenCeza)} />
                 <Bilgi etiket="Km aşım ücreti" deger={para(r.KmAsimUcreti)} />
                 <Bilgi etiket="Yakıt ücreti" deger={para(r.YakitUcreti)} />
                 <Bilgi etiket="Depozitodan hasar tahsili" deger={para(r.DepozitodanHasarTahsil)} />
