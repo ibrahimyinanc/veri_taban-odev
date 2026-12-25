@@ -1,10 +1,12 @@
 ﻿/* =====================================================================================
    PROJE   : Araç Kiralama Filo, Hasar ve Dinamik Fiyatlandırma Sistemi
-   ADIM 4  : İlişkisel tutarlı sentetik veri (~35.000 satır, 30 tablonun tamamı)
-   HEDEF   : SQL Server 2022 (16.x) ve üzeri — saf T-SQL, Python / ODBC kurulumu gerekmez
-   ÖN KOŞUL: 01, 02 ve 03 numaralı scriptler çalıştırılmış olmalı.
-   ÇALIŞTIRMA: Dosyanın tamamını F5 ile çalıştırın (yaklaşık 1-4 dakika).
-               Tekrar çalıştırılabilir: önce tüm tablolardaki veriyi siler, IDENTITY'leri sıfırlar.
+   DOSYA   : 11_Sentetik_Veri.sql
+   HEDEF   : SQL Server 2022 (16.x) ve üzeri
+   İÇERİK  : İlişkisel tutarlı deneme verisi (son çalıştırmada 40.057 satır; proje kuralı en az 32.000).
+             Tablo yapısını değiştirmez. Tekrar çalıştırılabilir: önce tüm veriyi siler,
+             IDENTITY'leri sıfırlar; aynı gün çalıştırılırsa aynı veriyi üretir.
+   ÖN KOŞUL: 10_Yetkilendirme.sql (trigger'lar ve filtered unique indeksler önceki dosyalarda oluşur).
+   SÜRE    : 1-4 dakika. İlerleme Messages sekmesinde "[n/14]" olarak görünür.
 
    TASARIM
    - Zaman ekseni: çalıştırıldığı günden 730 gün geriye ve 90 gün ileriye (gelecek rezervasyonlar).
@@ -26,11 +28,49 @@
    - Yedek geçmişi (denetim.YedekLog) ve hata kayıtları (denetim.HataLog) sunum için örnek
      geçmiş kayıtlardır.
 
-   YAKLAŞIK SATIR SAYILARI (toplam ~35.000; proje kuralı en az 32.000)
+   YAKLAŞIK SATIR SAYILARI (son çalıştırmada toplam 40.057; proje kuralı en az 32.000)
    DepozitoHareket ~7.200 | Rezervasyon ~5.000 | Odeme ~4.800 | RezervasyonEkHizmet ~4.000
    KiralamaSozlesme ~3.600 | Musteri 2.500 | AracKonumGecmisi ~1.900 | FiyatHesaplamaLog ~1.500
    AracSigorta ~1.200 | HasarOnarimKalem ~950 | AracBakim ~870 | IslemLog ~700 | Arac 300 ...
    Son bölümde tablo bazında gerçek sayılar ve toplam listelenir.
+   - 08_Triggerlar.sql'deki trg_Arac_DegisiklikDenetimi de yükleme süresince kapatılır; trigger'ların
+     yazdığı denetim tabloları (AracDegisiklikGecmisi, DDLLog) da boşaltılır.
+
+   -------------------------------------------------------------------------------------
+   DOSYA DÜZENİ — her dosya tek bir özellik türünü içerir. Bu sırayla çalıştırın
+   (SSMS'te dosyayı açın, tamamını seçin, F5):
+     01_Veritabani_ve_Semalar.sql   veritabanı, ayarlar, 5 şema  (VAR OLAN DB'Yİ SİLER!)
+     02_Tablolar.sql                32 tablo + kısıtlar (PK, FK, CHECK, DEFAULT, UNIQUE)
+     03_Fonksiyonlar.sql            scalar UDF + inline TVF
+     04_Viewlar.sql                 7 view (standart, CHECK OPTION, indexed, rapor, güvenlik)
+     05_Indeksler.sql               tüm indeksler (composite, filtered, JSON, indexed view)
+     06_Prosedurler.sql             iş prosedürleri (fiyat, kiralama, iade, hata kaydı)
+     07_Cursor.sql                  cursor ile set-based karşılaştırması (ay sonu kontrolü)
+     08_Triggerlar.sql              5 trigger (AFTER INSERT/UPDATE, INSTEAD OF, DDL)
+     09_Job_ve_Yedekleme.sql        yedek / arşiv prosedürleri + SQL Agent job'ları
+     10_Yetkilendirme.sql           roller, test kullanıcıları, GRANT / DENY
+     11_Sentetik_Veri.sql           ~40.000 satır deneme verisi (tekrar çalıştırılabilir)
+     12_Sunum_Testleri.sql          sunum sorguları + otomatik testler (veriyi değiştirmez)
+   Sıra bağımlılıktan gelir: view'lar fonksiyonları, indexed view indeksi view'ı, veri betiği
+   trigger'ları (yükleme sırasında kapatır), testler veriyi gerektirir.
+   01 ve 02 dışındaki dosyalar tek başına tekrar çalıştırılabilir (CREATE OR ALTER / IF EXISTS).
+
+   -------------------------------------------------------------------------------------
+   DERS EŞLEŞMESİ
+     Ders 1  : "Veri boyutu - kayıt sayısı" değerlendirme maddesi
+     Ders 3  : Küme tabanlı (set-based) düşünme, geçici tablolar (#), WHILE yerine sayı tablosu
+     Ders 6  : DATEADD / DATEDIFF / DATEFROMPARTS / DATETRUNC ile tarih üretimi
+     Ders 11 : Tüm yükleme TEK transaction: hata olursa hiçbir satır yazılmaz (ya hep ya hiç)
+     Ders 12 : DISABLE TRIGGER / ENABLE TRIGGER
+
+   -------------------------------------------------------------------------------------
+   OKUMA REHBERİ / OLASI SORULAR
+   Dosya "0. TEMİZLİK" ve "1 ... 14" numaralı bölümlerden oluşur. Her bölüm veriyi geçici (#)
+   tablolarda hazırlar, sonra tek INSERT ... SELECT ile asıl tabloya yazar (satır satır döngü yok).
+   S: Veriler rastgele mi?   C: Deterministik: dbo.fn_Rnd SHA2_256 özetinden sayı üretir. NEWID()
+      kullanılmadı çünkü aynı ifade sorguda iki kez değerlendirilince farklı sonuç verir.
+   S: Bir araç aynı anda iki kişiye kiralanmış olabilir mi?   C: Hayır. Her aracın takvimi çakışmayan
+      "slot"lara bölünür; her slotta en fazla bir kiralama / bakım vardır.
    ===================================================================================== */
 
 SET NOCOUNT ON;
@@ -98,6 +138,12 @@ BEGIN TRY
        ================================================================================= */
     DISABLE TRIGGER hasar.trg_HasarKaydi_AgirHasar ON hasar.HasarKaydi;
 
+    -- Araç değişiklik trigger'ı (08_Triggerlar.sql) da yükleme boyunca kapatılır; yoksa yüklemedeki her
+    -- durum güncellemesi araç geçmişine yazılırdı. Dinamik SQL + varlık kontrolü: trigger henüz
+    -- oluşturulmamışsa komut hiç derlenmez.
+    IF OBJECT_ID(N'filo.trg_Arac_DegisiklikDenetimi', N'TR') IS NOT NULL
+        EXEC (N'DISABLE TRIGGER filo.trg_Arac_DegisiklikDenetimi ON filo.Arac;');
+
     DELETE FROM hasar.HasarOnarimKalem;
     DELETE FROM kiralama.DepozitoHareket;
     DELETE FROM hasar.TrafikCezasi;
@@ -129,6 +175,10 @@ BEGIN TRY
     DELETE FROM denetim.HataLog;
     DELETE FROM denetim.YedekLog;
     DELETE FROM denetim.ArsivRezervasyon;
+    -- Trigger'ların yazdığı denetim tabloları: aşağıdaki IDENTITY sıfırlaması denetim şemasındaki
+    -- tüm tabloları kapsar; dolu tabloda sıfırlanan IDENTITY sonraki INSERT'te PK çakışması yapardı.
+    IF OBJECT_ID(N'denetim.AracDegisiklikGecmisi', N'U') IS NOT NULL EXEC (N'DELETE FROM denetim.AracDegisiklikGecmisi;');
+    IF OBJECT_ID(N'denetim.DDLLog', N'U') IS NOT NULL EXEC (N'DELETE FROM denetim.DDLLog;');
 
     -- Daha önce satır eklenmiş tablolarda IDENTITY'yi sıfırla (hiç kullanılmamış tablolara dokunma)
     SELECT @Sql = STRING_AGG(CONVERT(NVARCHAR(MAX),
@@ -1783,6 +1833,8 @@ BEGIN TRY
        BİTİŞ
        ================================================================================= */
     ENABLE TRIGGER hasar.trg_HasarKaydi_AgirHasar ON hasar.HasarKaydi;
+    IF OBJECT_ID(N'filo.trg_Arac_DegisiklikDenetimi', N'TR') IS NOT NULL
+        EXEC (N'ENABLE TRIGGER filo.trg_Arac_DegisiklikDenetimi ON filo.Arac;');
 
     COMMIT TRANSACTION;
 

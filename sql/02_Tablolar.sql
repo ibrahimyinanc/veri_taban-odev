@@ -1,132 +1,99 @@
 ﻿/* =====================================================================================
    PROJE   : Araç Kiralama Filo, Hasar ve Dinamik Fiyatlandırma Sistemi
-   DERS    : Veritabanı Programlama - Final Projesi
-   ADIM 1  : Veritabanı oluşturma (RCSI + Snapshot Isolation), şemalar ve 30 tablo
-   HEDEF   : Microsoft SQL Server 2025 (17.x) Developer Edition — SQL Server 2022 (16.x) uyumlu
-   ARAÇ    : SSMS 22 — dosyanın tamamını seçip F5 ile tek seferde çalıştırın.
+   DOSYA   : 02_Tablolar.sql
+   HEDEF   : SQL Server 2022 (16.x) ve üzeri
+   İÇERİK  : 32 tablo (30 iş tablosu + 2 denetim tablosu) ve kısıtları. Veri eklemez.
+   ÖN KOŞUL: 01_Veritabani_ve_Semalar.sql. Bu dosya tek başına TEKRAR ÇALIŞTIRILAMAZ (tablolar
+             zaten varsa durur); yapıyı sıfırlamak için 01'den başlayın.
 
-   ÖNEMLİ NOTLAR
-   - Script idempotenttir: AracKiralamaDB varsa önce KAPATILIP SİLİNİR ve sıfırdan kurulur.
-   - Parasal alanlar DECIMAL(19,2), tarihler DATE / DATETIME2(3).
-   - Tüm metin alanları NVARCHAR, tüm Türkçe sabitler N'...' önekiyle yazılmıştır.
-   - Veritabanı harmanlaması Latin1_General_100_CI_AS_SC seçildi. Turkish_CI_AS harmanlamasında
-     'I' ve 'i' harfleri farklı eşleştiği için (MusteriID <> MusteriId, object_id <> OBJECT_ID)
-     tanımlayıcılar ve .NET/ORM kodu kolayca kırılır. Türkçe sıralama gereken raporlarda
-     ORDER BY Ad COLLATE Turkish_100_CI_AS kullanılacaktır.
-   - filo.Arac.EkOzelliklerJson: SQL Server 2025'te native JSON tipi, 2022'de ISJSON CHECK'li
-     NVARCHAR(MAX) olarak (otomatik sürüm algılama ile) oluşturulur.
-
-   ŞEMA / TABLO DAĞILIMI (30 tablo, 4 mantıksal grup)
-   - filo   (9) : Sube, AracKategori, Marka, Model, Arac, AracSigorta, AracBakim,
-                   AracKonumGecmisi, SubeTransfer
-   - kiralama  (9) : Musteri, KurumsalMusteri, Personel, Rezervasyon, KiralamaSozlesme,
-                   EkHizmet, RezervasyonEkHizmet, Odeme, DepozitoHareket
+   ŞEMA / TABLO DAĞILIMI
+   - filo (9)          : Sube, AracKategori, Marka, Model, Arac, AracSigorta, AracBakim,
+                         AracKonumGecmisi, SubeTransfer
+   - kiralama (9)      : Musteri, KurumsalMusteri, Personel, Rezervasyon, KiralamaSozlesme,
+                         EkHizmet, RezervasyonEkHizmet, Odeme, DepozitoHareket
    - fiyatlandirma (5) : SezonTarife, DolulukKurali, ErkenRezervasyonKurali, KampanyaKupon,
-                   FiyatHesaplamaLog
-   - hasar & denetim (7) — iki fiziksel şema:
-       hasar (3) : HasarKaydi, HasarOnarimKalem, TrafikCezasi
-       denetim  (4) : IslemLog, HataLog, YedekLog, ArsivRezervasyon
+                         FiyatHesaplamaLog
+   - hasar (3)         : HasarKaydi, HasarOnarimKalem, TrafikCezasi
+   - denetim (6)       : IslemLog, HataLog, YedekLog, ArsivRezervasyon, AracDegisiklikGecmisi, DDLLog
+   Her tablonun üstünde "NE / NOT" satırları tablonun amacını açıklar.
 
-   Tablolar yabancı anahtar bağımlılık sırasına göre oluşturulur (şema sırasına göre değil).
+   -------------------------------------------------------------------------------------
+   DOSYA DÜZENİ — her dosya tek bir özellik türünü içerir. Bu sırayla çalıştırın
+   (SSMS'te dosyayı açın, tamamını seçin, F5):
+     01_Veritabani_ve_Semalar.sql   veritabanı, ayarlar, 5 şema  (VAR OLAN DB'Yİ SİLER!)
+     02_Tablolar.sql                32 tablo + kısıtlar (PK, FK, CHECK, DEFAULT, UNIQUE)
+     03_Fonksiyonlar.sql            scalar UDF + inline TVF
+     04_Viewlar.sql                 7 view (standart, CHECK OPTION, indexed, rapor, güvenlik)
+     05_Indeksler.sql               tüm indeksler (composite, filtered, JSON, indexed view)
+     06_Prosedurler.sql             iş prosedürleri (fiyat, kiralama, iade, hata kaydı)
+     07_Cursor.sql                  cursor ile set-based karşılaştırması (ay sonu kontrolü)
+     08_Triggerlar.sql              5 trigger (AFTER INSERT/UPDATE, INSTEAD OF, DDL)
+     09_Job_ve_Yedekleme.sql        yedek / arşiv prosedürleri + SQL Agent job'ları
+     10_Yetkilendirme.sql           roller, test kullanıcıları, GRANT / DENY
+     11_Sentetik_Veri.sql           ~40.000 satır deneme verisi (tekrar çalıştırılabilir)
+     12_Sunum_Testleri.sql          sunum sorguları + otomatik testler (veriyi değiştirmez)
+   Sıra bağımlılıktan gelir: view'lar fonksiyonları, indexed view indeksi view'ı, veri betiği
+   trigger'ları (yükleme sırasında kapatır), testler veriyi gerektirir.
+   01 ve 02 dışındaki dosyalar tek başına tekrar çalıştırılabilir (CREATE OR ALTER / IF EXISTS).
+
+   -------------------------------------------------------------------------------------
+   DERS EŞLEŞMESİ
+     Ders 3  : Veri tipleri (NVARCHAR + N'...', DECIMAL para için, BIT), PRIMARY KEY, CHECK
+     Ders 5  : İki parçalı nesne adları (sema.tablo), şemalar arası FOREIGN KEY
+     Ders 6  : DATE / DATETIME2(3) (eski DATETIME yerine)
+     Ders 11 : ROWVERSION (iyimser eşzamanlılık)
+
+   -------------------------------------------------------------------------------------
+   OKUMA REHBERİ / OLASI SORULAR
+   Kısıt türleri (Ders 3 — "veritabanı hatalı veriyi kendisi engellemeli"):
+     PRIMARY KEY : satırın tekil kimliği (IDENTITY ile otomatik artar)
+     FOREIGN KEY : tablolar arası ilişki; olmayan bir şubeye araç bağlanamaz
+     CHECK       : değer kuralı; ör. Durum yalnızca izin verilen değerlerden biri olabilir
+     DEFAULT     : değer verilmezse kullanılacak değer; ör. OlusturmaTarihi = SYSDATETIME()
+     UNIQUE      : tekrar edemeyen alan; ör. Plaka, SozlesmeNo
+   Kısıt adları: PK_Tablo, FK_Tablo_Hedef, CK_Tablo_Sutun, DF_Tablo_Sutun, UQ_Tablo_Sutun
+   Parasal alanlar DECIMAL(19,2), tarihler DATE / DATETIME2(3), metinler NVARCHAR.
+   filo.Arac.EkOzelliklerJson: SQL Server 2025'te native JSON tipi, 2022'de ISJSON CHECK'li
+   NVARCHAR(MAX) olarak (otomatik sürüm algılama ile) eklenir.
+
+   S: Neden para için FLOAT değil DECIMAL?   C: FLOAT yaklaşık değer tutar, kuruş hatası yapar.
+   S: KurumsalMusteri tablosuna bireysel müşteri eklenebilir mi?   C: Hayır. Bileşik FK
+      (MusteriID, MusteriTipi) ve sabit 'Kurumsal' değerli hesaplanmış sütun bunu engeller.
+   S: Tablo sayısı neden 32?   C: 30 iş tablosu + trigger'ların yazdığı 2 denetim tablosu.
+   SUNUMDA: Dosyanın sonundaki DOĞRULAMA sorguları tablo / FK / CHECK / DEFAULT sayılarını gösterir.
    ===================================================================================== */
 
 SET NOCOUNT ON;
 SET ANSI_NULLS ON;
-SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
 SET ANSI_WARNINGS ON;
 SET ARITHABORT ON;
 SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
 SET NUMERIC_ROUNDABORT OFF;
-GO
-
-USE master;
-GO
-
-/* -------------------------------------------------------------------------------------
-   0. SÜRÜM KONTROLÜ — En az SQL Server 2022 (16.x) gereklidir
-      (GREATEST/LEAST, DATETRUNC, DATE_BUCKET, IS [NOT] DISTINCT FROM için).
-   ------------------------------------------------------------------------------------- */
-IF CAST(SERVERPROPERTY('ProductMajorVersion') AS INT) < 16
-BEGIN
-    RAISERROR(N'Bu proje en az SQL Server 2022 (16.x) gerektirir. Script durduruldu.', 16, 1);
-    SET NOEXEC ON;
-END
-GO
-
-/* -------------------------------------------------------------------------------------
-   1. VERİTABANI OLUŞTURMA
-   ------------------------------------------------------------------------------------- */
-IF DB_ID(N'AracKiralamaDB') IS NOT NULL
-BEGIN
-    ALTER DATABASE AracKiralamaDB SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-    DROP DATABASE AracKiralamaDB;
-END
-GO
-
-CREATE DATABASE AracKiralamaDB
-    COLLATE Latin1_General_100_CI_AS_SC;
-GO
-
--- Dosya boyutları (32.000+ satır ve konum geçmişi için yeterli başlangıç alanı)
-ALTER DATABASE AracKiralamaDB MODIFY FILE (NAME = N'AracKiralamaDB',     SIZE = 256MB, FILEGROWTH = 64MB);
-ALTER DATABASE AracKiralamaDB MODIFY FILE (NAME = N'AracKiralamaDB_log', SIZE = 128MB, FILEGROWTH = 64MB);
-GO
-
--- Kurtarma modeli FULL: Adım 3'teki yedekleme job'larında LOG yedeği alabilmek için
-ALTER DATABASE AracKiralamaDB SET RECOVERY FULL;
-ALTER DATABASE AracKiralamaDB SET PAGE_VERIFY CHECKSUM;
-ALTER DATABASE AracKiralamaDB SET AUTO_CREATE_STATISTICS ON;
-ALTER DATABASE AracKiralamaDB SET AUTO_UPDATE_STATISTICS ON;
-ALTER DATABASE AracKiralamaDB SET AUTO_UPDATE_STATISTICS_ASYNC ON;
-GO
-
--- EŞZAMANLILIK: Snapshot Isolation + Read Committed Snapshot Isolation (RCSI)
--- RCSI: Okuyucular yazıcıları, yazıcılar okuyucuları bloklamaz (satır versiyonlama, tempdb/ADR).
-ALTER DATABASE AracKiralamaDB SET ALLOW_SNAPSHOT_ISOLATION ON;
-ALTER DATABASE AracKiralamaDB SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
-GO
-
--- Uyumluluk seviyesi: 2025 -> 170, 2022 -> 160
-DECLARE @AnaSurum INT = CAST(SERVERPROPERTY('ProductMajorVersion') AS INT);
-DECLARE @UyumSeviyesi INT = CASE WHEN @AnaSurum >= 17 THEN 170 ELSE 160 END;
-DECLARE @Sql NVARCHAR(200) =
-    N'ALTER DATABASE AracKiralamaDB SET COMPATIBILITY_LEVEL = ' + CAST(@UyumSeviyesi AS NVARCHAR(3)) + N';';
-EXEC (@Sql);
-PRINT N'Uyumluluk seviyesi: ' + CAST(@UyumSeviyesi AS NVARCHAR(3));
 GO
 
 USE AracKiralamaDB;
 GO
 
--- SQL Server 2025: CREATE JSON INDEX önizleme (preview) özelliğidir; Adım 2 için şimdiden açılır.
-IF CAST(SERVERPROPERTY('ProductMajorVersion') AS INT) >= 17
+-- Tablolar zaten varsa dur: CREATE TABLE ikinci kez çalışamaz. Yapıyı sıfırlamak için 01'den başlayın.
+IF OBJECT_ID(N'filo.Sube', N'U') IS NOT NULL
 BEGIN
-    BEGIN TRY
-        EXEC (N'ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;');
-        PRINT N'PREVIEW_FEATURES = ON (JSON Index için hazır).';
-    END TRY
-    BEGIN CATCH
-        PRINT N'Uyarı: PREVIEW_FEATURES açılamadı -> ' + ERROR_MESSAGE();
-    END CATCH
+    RAISERROR(N'Tablolar zaten mevcut. Sıfırdan kurmak için önce 01_Veritabani_ve_Semalar.sql çalıştırın.', 16, 1);
+    SET NOEXEC ON;
 END
 GO
 
-/* -------------------------------------------------------------------------------------
-   2. ŞEMALAR
-   ------------------------------------------------------------------------------------- */
-IF SCHEMA_ID(N'filo')   IS NULL EXEC (N'CREATE SCHEMA filo AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'kiralama')  IS NULL EXEC (N'CREATE SCHEMA kiralama AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'fiyatlandirma') IS NULL EXEC (N'CREATE SCHEMA fiyatlandirma AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'hasar')  IS NULL EXEC (N'CREATE SCHEMA hasar AUTHORIZATION dbo;');
-IF SCHEMA_ID(N'denetim')   IS NULL EXEC (N'CREATE SCHEMA denetim AUTHORIZATION dbo;');
-GO
-
 /* =====================================================================================
-   3. TABLOLAR
+   1. TABLOLAR (yabancı anahtar bağımlılık sırasına göre)
+   Tablo içi "filtered UNIQUE index"ler (TC no, pasaport no, rezervasyon, işlem referans no)
+   05_Indeksler.sql dosyasındadır (bölüm "VERİ BÜTÜNLÜĞÜ İÇİN FILTERED UNIQUE İNDEKSLER").
    ===================================================================================== */
 
-/* ----------------------------------------------------------------- [1/30] filo.Sube */
+/* ----------------------------------------------------------------- [1/32] filo.Sube */
+-- NE  : Kiralama şubeleri (havalimanı ve şehir içi). Araç, personel, rezervasyon ve
+--       sözleşmelerin bağlandığı ana tablo.
+-- NOT : AracKapasitesi, dinamik fiyattaki doluluk oranı hesabında kullanılır.
 CREATE TABLE filo.Sube
 (
     SubeID              INT IDENTITY(1,1)   NOT NULL,
@@ -150,7 +117,10 @@ CREATE TABLE filo.Sube
 );
 GO
 
-/* --------------------------------------------------------- [2/30] filo.AracKategori */
+/* --------------------------------------------------------- [2/32] filo.AracKategori */
+-- NE  : Ekonomik, SUV, Lüks gibi araç sınıfları. Fiyatın çıkış noktası (GunlukTabanFiyat),
+--       depozito, minimum sürücü yaşı / ehliyet yılı ve günlük km limiti burada tutulur.
+-- NOT : 08_Triggerlar.sql'deki trg_AracKategori_FiyatDegisikligi taban fiyattaki değişiklikleri denetler.
 CREATE TABLE filo.AracKategori
 (
     KategoriID              INT IDENTITY(1,1)   NOT NULL,
@@ -178,7 +148,8 @@ CREATE TABLE filo.AracKategori
 );
 GO
 
-/* ---------------------------------------------------------------- [3/30] filo.Marka */
+/* ---------------------------------------------------------------- [3/32] filo.Marka */
+-- NE  : Araç markaları (ör. Renault, Toyota). Model tablosunun üst kaydı.
 CREATE TABLE filo.Marka
 (
     MarkaID         INT IDENTITY(1,1)   NOT NULL,
@@ -190,7 +161,11 @@ CREATE TABLE filo.Marka
 );
 GO
 
-/* ---------------------------------------------------------------- [4/30] filo.Model */
+/* ---------------------------------------------------------------- [4/32] filo.Model */
+-- NE  : Marka + model + yakıt + vites kombinasyonu. Aracın kategorisi modelden gelir
+--       (Arac -> Model -> AracKategori).
+-- NOT : CK_Model_MotorHacmiCc birden fazla sütunu birlikte denetleyen CHECK örneğidir:
+--       elektrikli araçta motor hacmi NULL olmak zorunda.
 CREATE TABLE filo.Model
 (
     ModelID         INT IDENTITY(1,1)   NOT NULL,
@@ -221,7 +196,12 @@ CREATE TABLE filo.Model
 );
 GO
 
-/* ----------------------------------------------------------------- [5/30] filo.Arac */
+/* ----------------------------------------------------------------- [5/32] filo.Arac */
+-- NE  : Filodaki tekil araçlar: plaka, şasi, km, yakıt, şube ve DURUM.
+-- NOT : Durum alanı iş akışının merkezidir: Müsait -> Kirada (kiralama prosedürü) -> Müsait
+--       (iade prosedürü); ağır hasarda Bakımda, pert olursa Hizmet Dışı (trigger).
+--       GunlukFiyatCarpani: aracın kategori fiyatına göre çarpanı (yeni / donanımlı araç pahalı).
+--       SatirVersiyonu (ROWVERSION): satır her değiştiğinde otomatik değişir; iyimser eşzamanlılık.
 CREATE TABLE filo.Arac
 (
     AracID                  INT IDENTITY(1,1)   NOT NULL,
@@ -275,7 +255,9 @@ BEGIN
 END
 GO
 
-/* ---------------------------------------------------------- [6/30] filo.AracSigorta */
+/* ---------------------------------------------------------- [6/32] filo.AracSigorta */
+-- NE  : Araç poliçeleri (Trafik / Kasko / İMM), geçerlilik tarihleri, prim ve teminat.
+-- NOT : 05_Indeksler.sql'deki filtered index yalnızca Aktif poliçeleri içerir (süresi yaklaşan poliçe listesi).
 CREATE TABLE filo.AracSigorta
 (
     SigortaID           INT IDENTITY(1,1)   NOT NULL,
@@ -302,7 +284,9 @@ CREATE TABLE filo.AracSigorta
 );
 GO
 
-/* ----------------------------------------------------- [7/30] filo.AracKonumGecmisi */
+/* ----------------------------------------------------- [7/32] filo.AracKonumGecmisi */
+-- NE  : Araçlardan gelen GPS / telemetri kayıtları (enlem, boylam, hız, km, yakıt).
+-- NOT : Zaman serisi verisi; KayitZamani üzerinden aralık sorguları yapılır.
 CREATE TABLE filo.AracKonumGecmisi
 (
     KonumID         BIGINT IDENTITY(1,1)    NOT NULL,
@@ -324,7 +308,10 @@ CREATE TABLE filo.AracKonumGecmisi
 );
 GO
 
-/* ------------------------------------------------------------- [8/30] kiralama.Personel */
+/* ------------------------------------------------------------- [8/32] kiralama.Personel */
+-- NE  : Şube çalışanları (Şube Müdürü, Kiralama Danışmanı, Teknisyen, Hasar Uzmanı...).
+-- NOT : YoneticiPersonelID aynı tabloya FK'dır (self-reference): personel hiyerarşisi.
+--       Kiralama, iade ve hasar kayıtlarında işlemi yapan kişi olarak kullanılır.
 CREATE TABLE kiralama.Personel
 (
     PersonelID          INT IDENTITY(1,1)   NOT NULL,
@@ -356,7 +343,10 @@ CREATE TABLE kiralama.Personel
 );
 GO
 
-/* ------------------------------------------------------------ [9/30] filo.AracBakim */
+/* ------------------------------------------------------------ [9/32] filo.AracBakim */
+-- NE  : Bakım / onarım kayıtları (Periyodik, Lastik, Hasar Onarım, Muayene...).
+-- NOT : Durum: Planlandı -> Devam Ediyor -> Tamamlandı. Tamamlandıysa BitisTarihi zorunludur
+--       (CK_AracBakim_TamamlandiBitis). Hasar trigger'ı ve iade prosedürü otomatik kayıt açar.
 CREATE TABLE filo.AracBakim
 (
     BakimID             INT IDENTITY(1,1)   NOT NULL,
@@ -388,7 +378,10 @@ CREATE TABLE filo.AracBakim
 );
 GO
 
-/* --------------------------------------------------------- [10/30] filo.SubeTransfer */
+/* --------------------------------------------------------- [10/32] filo.SubeTransfer */
+-- NE  : Aracın şubeler arası taşınması (ör. tek yön kiralamadan sonra ana şubeye dönüş).
+-- NOT : Aynı tabloya iki ayrı FK örneği: KaynakSubeID / HedefSubeID -> Sube,
+--       TalepEdenPersonelID / SoforPersonelID -> Personel.
 CREATE TABLE filo.SubeTransfer
 (
     TransferID              INT IDENTITY(1,1)   NOT NULL,
@@ -420,7 +413,11 @@ CREATE TABLE filo.SubeTransfer
 );
 GO
 
-/* ------------------------------------------------------------- [11/30] kiralama.Musteri */
+/* ------------------------------------------------------------- [11/32] kiralama.Musteri */
+-- NE  : Bireysel ve kurumsal tüm müşteriler; kimlik, ehliyet, iletişim, kara liste, sadakat puanı.
+-- NOT : TC kimlik no veya pasaport no'dan en az biri zorunludur (CK_Musteri_KimlikZorunlu). Tekillik,
+--       05_Indeksler.sql'deki filtered UNIQUE index'lerle sağlanır (NULL'lar çakışmaz).
+--       Kişisel veri içerdiği için 10_Yetkilendirme.sql'de rapor rolüne bu tablo yasaklandı (vMusteriRehberi kullanılır).
 CREATE TABLE kiralama.Musteri
 (
     MusteriID           INT IDENTITY(1,1)   NOT NULL,
@@ -462,12 +459,11 @@ CREATE TABLE kiralama.Musteri
 );
 GO
 
--- NULL değerler hariç benzersizlik (UNIQUE constraint birden fazla NULL'a izin vermez)
-CREATE UNIQUE NONCLUSTERED INDEX UX_Musteri_TCKimlikNo ON kiralama.Musteri (TCKimlikNo) WHERE TCKimlikNo IS NOT NULL;
-CREATE UNIQUE NONCLUSTERED INDEX UX_Musteri_PasaportNo ON kiralama.Musteri (PasaportNo) WHERE PasaportNo IS NOT NULL;
-GO
-
-/* ----------------------------------------------------- [12/30] kiralama.KurumsalMusteri */
+/* ----------------------------------------------------- [12/32] kiralama.KurumsalMusteri */
+-- NE  : Kurumsal müşterinin ek bilgileri (firma, vergi no, indirim oranı, kredi limiti).
+-- NOT : Musteri'nin 1-1 alt tipidir. Bileşik FK (MusteriID, MusteriTipi) + değeri sabit
+--       'Kurumsal' olan PERSISTED hesaplanmış sütun: yalnızca kurumsal müşteri buraya girebilir.
+--       KrediLimiti, 'Cari Hesap' ile ödemede kiralama prosedürü tarafından kontrol edilir.
 CREATE TABLE kiralama.KurumsalMusteri
 (
     MusteriID           INT                 NOT NULL,
@@ -498,7 +494,9 @@ CREATE TABLE kiralama.KurumsalMusteri
 );
 GO
 
-/* -------------------------------------------------------- [13/30] fiyatlandirma.SezonTarife */
+/* -------------------------------------------------------- [13/32] fiyatlandirma.SezonTarife */
+-- NE  : Tarih aralığına göre sezon çarpanı (yaz, bayram, yılbaşı). Kategoriye özel olabilir.
+-- NOT : Aynı tarihe birden fazla kural denk gelirse Oncelik yüksek olan geçerlidir.
 CREATE TABLE fiyatlandirma.SezonTarife
 (
     SezonID             INT IDENTITY(1,1)   NOT NULL,
@@ -518,7 +516,8 @@ CREATE TABLE fiyatlandirma.SezonTarife
 );
 GO
 
-/* ------------------------------------------------------ [14/30] fiyatlandirma.DolulukKurali */
+/* ------------------------------------------------------ [14/32] fiyatlandirma.DolulukKurali */
+-- NE  : Şube / kategori doluluk oranına göre fiyat çarpanı (talep arttıkça fiyat artar).
 CREATE TABLE fiyatlandirma.DolulukKurali
 (
     KuralID             INT IDENTITY(1,1)   NOT NULL,
@@ -539,7 +538,8 @@ CREATE TABLE fiyatlandirma.DolulukKurali
 );
 GO
 
-/* --------------------------------------------- [15/30] fiyatlandirma.ErkenRezervasyonKurali */
+/* --------------------------------------------- [15/32] fiyatlandirma.ErkenRezervasyonKurali */
+-- NE  : Kaç gün önceden rezervasyon yapıldığına göre indirim oranı.
 CREATE TABLE fiyatlandirma.ErkenRezervasyonKurali
 (
     KuralID                 INT IDENTITY(1,1)   NOT NULL,
@@ -560,7 +560,10 @@ CREATE TABLE fiyatlandirma.ErkenRezervasyonKurali
 );
 GO
 
-/* ------------------------------------------------------ [16/30] fiyatlandirma.KampanyaKupon */
+/* ------------------------------------------------------ [16/32] fiyatlandirma.KampanyaKupon */
+-- NE  : İndirim kuponları (yüzde veya tutar), geçerlilik tarihi ve kullanım limiti.
+-- NOT : KullanimSayisi kiralama prosedüründe ATOMİK olarak artırılır; iki müşteri aynı anda
+--       son kuponu kullanmaya çalışırsa yalnızca biri başarılı olur.
 CREATE TABLE fiyatlandirma.KampanyaKupon
 (
     KuponID                 INT IDENTITY(1,1)   NOT NULL,
@@ -592,7 +595,10 @@ CREATE TABLE fiyatlandirma.KampanyaKupon
 );
 GO
 
-/* --------------------------------------------------------- [17/30] kiralama.Rezervasyon */
+/* --------------------------------------------------------- [17/32] kiralama.Rezervasyon */
+-- NE  : Müşterinin kiralama talebi. Kategori bazlıdır; araç sonradan atanabilir (AracID NULL olabilir).
+-- NOT : Durum: Beklemede / Onaylandı / Kiralamaya Dönüştü / İptal / Süresi Doldu / Gelmedi.
+--       Kapıdan (rezervasyonsuz) kiralamada rezervasyonu prosedür otomatik açar.
 CREATE TABLE kiralama.Rezervasyon
 (
     RezervasyonID           INT IDENTITY(1,1)   NOT NULL,
@@ -636,7 +642,11 @@ CREATE TABLE kiralama.Rezervasyon
 );
 GO
 
-/* ---------------------------------------------------- [18/30] kiralama.KiralamaSozlesme */
+/* ---------------------------------------------------- [18/32] kiralama.KiralamaSozlesme */
+-- NE  : Gerçekleşen kiralama: alış / planlanan / gerçek iade zamanı, km, yakıt ve tüm tutarlar.
+-- NOT : NetTutar PERSISTED hesaplanmış sütundur (kiralama + ek hizmet - indirim + gecikme);
+--       04_Viewlar.sql'deki Indexed View ciroyu bu sütundan toplar. Bir rezervasyondan en fazla bir sözleşme
+--       çıkabilir (05_Indeksler.sql'deki filtered UNIQUE index).
 CREATE TABLE kiralama.KiralamaSozlesme
 (
     SozlesmeID              INT IDENTITY(1,1)   NOT NULL,
@@ -694,12 +704,8 @@ CREATE TABLE kiralama.KiralamaSozlesme
 );
 GO
 
--- Bir rezervasyon en fazla bir sözleşmeye dönüşebilir (NULL'lar hariç)
-CREATE UNIQUE NONCLUSTERED INDEX UX_KiralamaSozlesme_RezervasyonID
-    ON kiralama.KiralamaSozlesme (RezervasyonID) WHERE RezervasyonID IS NOT NULL;
-GO
-
-/* ------------------------------------------------------------ [19/30] kiralama.EkHizmet */
+/* ------------------------------------------------------------ [19/32] kiralama.EkHizmet */
+-- NE  : Ek hizmet kataloğu (bebek koltuğu, ek sürücü, GPS, mini hasar güvencesi...); günlük veya tek seferlik ücret.
 CREATE TABLE kiralama.EkHizmet
 (
     EkHizmetID          INT IDENTITY(1,1)   NOT NULL,
@@ -719,7 +725,9 @@ CREATE TABLE kiralama.EkHizmet
 );
 GO
 
-/* ------------------------------------------------- [20/30] kiralama.RezervasyonEkHizmet */
+/* ------------------------------------------------- [20/32] kiralama.RezervasyonEkHizmet */
+-- NE  : Rezervasyon ile ek hizmet arasındaki çoka-çok (N-N) ilişkiyi tutan bağlantı tablosu.
+-- NOT : Birincil anahtar bileşiktir (RezervasyonID, EkHizmetID): aynı hizmet iki kez eklenemez.
 CREATE TABLE kiralama.RezervasyonEkHizmet
 (
     RezervasyonID       INT                 NOT NULL,
@@ -739,7 +747,10 @@ CREATE TABLE kiralama.RezervasyonEkHizmet
 );
 GO
 
-/* --------------------------------------------------------------- [21/30] kiralama.Odeme */
+/* --------------------------------------------------------------- [21/32] kiralama.Odeme */
+-- NE  : Tüm tahsilatlar: ön ödeme, kiralama, ek hizmet, hasar, ceza, iade.
+-- NOT : Kartlı ödemede kartın son 4 hanesi zorunludur (CHECK; kart numarasının tamamı saklanmaz).
+--       IslemReferansNo yalnızca dolu olduğunda tekildir (05_Indeksler.sql'deki filtered UNIQUE index).
 CREATE TABLE kiralama.Odeme
 (
     OdemeID             INT IDENTITY(1,1)   NOT NULL,
@@ -781,11 +792,9 @@ CREATE TABLE kiralama.Odeme
 );
 GO
 
-CREATE UNIQUE NONCLUSTERED INDEX UX_Odeme_IslemReferansNo
-    ON kiralama.Odeme (IslemReferansNo) WHERE IslemReferansNo IS NOT NULL;
-GO
-
-/* -------------------------------------------------- [22/30] fiyatlandirma.FiyatHesaplamaLog */
+/* -------------------------------------------------- [22/32] fiyatlandirma.FiyatHesaplamaLog */
+-- NE  : usp_DinamikFiyatHesapla'nın yaptığı her hesaplamanın bileşenleri (taban fiyat, sezon,
+--       doluluk, erken rezervasyon, kupon). "Bu fiyat neden böyle çıktı?" sorusunun cevabı.
 CREATE TABLE fiyatlandirma.FiyatHesaplamaLog
 (
     LogID                       BIGINT IDENTITY(1,1)    NOT NULL,
@@ -829,7 +838,11 @@ CREATE TABLE fiyatlandirma.FiyatHesaplamaLog
 );
 GO
 
-/* --------------------------------------------------------- [23/30] hasar.HasarKaydi */
+/* --------------------------------------------------------- [23/32] hasar.HasarKaydi */
+-- NE  : Hasar dosyası: seviye (Hafif / Orta / Ağır / Pert), tür, tahmini ve gerçek maliyet,
+--       müşteri kusur oranı, sigortanın karşılayıp karşılamadığı.
+-- NOT : 08_Triggerlar.sql'deki AFTER INSERT trigger ağır hasarda aracı otomatik Bakımda yapar ve onarım açar.
+--       İade prosedürü (06_Prosedurler.sql), kusurlu açık hasar varsa bedeli depozitodan tahsil eder.
 CREATE TABLE hasar.HasarKaydi
 (
     HasarID                 INT IDENTITY(1,1)   NOT NULL,
@@ -870,7 +883,8 @@ CREATE TABLE hasar.HasarKaydi
 );
 GO
 
-/* --------------------------------------------------- [24/30] hasar.HasarOnarimKalem */
+/* --------------------------------------------------- [24/32] hasar.HasarOnarimKalem */
+-- NE  : Hasar dosyasının parça / işçilik kalemleri (Değişim, Onarım, Boya, İşçilik).
 CREATE TABLE hasar.HasarOnarimKalem
 (
     KalemID             INT IDENTITY(1,1)   NOT NULL,
@@ -891,7 +905,9 @@ CREATE TABLE hasar.HasarOnarimKalem
 );
 GO
 
-/* ----------------------------------------------------- [25/30] kiralama.DepozitoHareket */
+/* ----------------------------------------------------- [25/32] kiralama.DepozitoHareket */
+-- NE  : Depozito hareketleri: Bloke (kiralamada), Çözüm (iadede), Kısmi Tahsil / Tahsil (hasar).
+-- NOT : Kalan bloke = Bloke toplamı - diğer hareketlerin toplamı (iade prosedürü böyle hesaplar).
 CREATE TABLE kiralama.DepozitoHareket
 (
     HareketID           INT IDENTITY(1,1)   NOT NULL,
@@ -912,7 +928,9 @@ CREATE TABLE kiralama.DepozitoHareket
 );
 GO
 
-/* ------------------------------------------------------- [26/30] hasar.TrafikCezasi */
+/* ------------------------------------------------------- [26/32] hasar.TrafikCezasi */
+-- NE  : Kiralama süresinde araca gelen trafik cezaları; müşteriye hizmet bedeliyle yansıtılır
+--       ve ödendiğinde ilgili Odeme kaydına bağlanır.
 CREATE TABLE hasar.TrafikCezasi
 (
     CezaID              INT IDENTITY(1,1)   NOT NULL,
@@ -946,7 +964,10 @@ CREATE TABLE hasar.TrafikCezasi
 );
 GO
 
-/* ----------------------------------------------------------- [27/30] denetim.IslemLog */
+/* ----------------------------------------------------------- [27/32] denetim.IslemLog */
+-- NE  : Genel işlem denetimi. Prosedürler ve trigger'lar eski / yeni değeri JSON olarak yazar.
+-- NOT : Kim (SUSER_SNAME), hangi uygulama (APP_NAME) ve hangi makine (HOST_NAME) bilgisi
+--       DEFAULT kısıtlarıyla otomatik dolar. Web arayüzündeki Denetim sayfası bu tabloyu gösterir.
 CREATE TABLE denetim.IslemLog
 (
     LogID               BIGINT IDENTITY(1,1)    NOT NULL,
@@ -969,7 +990,9 @@ CREATE TABLE denetim.IslemLog
 );
 GO
 
-/* ------------------------------------------------------------ [28/30] denetim.HataLog */
+/* ------------------------------------------------------------ [28/32] denetim.HataLog */
+-- NE  : CATCH bloklarında denetim.usp_HataKaydet ile yazılan hatalar (numara, satır, mesaj,
+--       XACT_STATE değeri, prosedüre gelen parametreler JSON).
 CREATE TABLE denetim.HataLog
 (
     HataID              BIGINT IDENTITY(1,1)    NOT NULL,
@@ -990,7 +1013,9 @@ CREATE TABLE denetim.HataLog
 );
 GO
 
-/* ----------------------------------------------------------- [29/30] denetim.YedekLog */
+/* ----------------------------------------------------------- [29/32] denetim.YedekLog */
+-- NE  : Yedek alma geçmişi. usp_VeritabaniYedekle her denemede yazar (FULL / DIFF / LOG, boyut,
+--       RESTORE VERIFYONLY ile doğrulandı mı, başarılı / başarısız).
 CREATE TABLE denetim.YedekLog
 (
     YedekID             INT IDENTITY(1,1)   NOT NULL,
@@ -1015,7 +1040,9 @@ CREATE TABLE denetim.YedekLog
 );
 GO
 
-/* --------------------------------------------------- [30/30] denetim.ArsivRezervasyon */
+/* --------------------------------------------------- [30/32] denetim.ArsivRezervasyon */
+-- NE  : Süresi dolmuş eski rezervasyonların arşivi (Agent job ile her gece taşınır).
+-- NOT : RezervasyonID UNIQUE: aynı kayıt iki kez arşivlenemez (job tekrar çalışsa da güvenli = idempotent).
 -- Kasıtlı olarak FK içermez: arşiv, kaynak kayıtlar silinse/değişse de tarihsel kopyayı korumalıdır.
 CREATE TABLE denetim.ArsivRezervasyon
 (
@@ -1048,13 +1075,61 @@ CREATE TABLE denetim.ArsivRezervasyon
 );
 GO
 
-/* =====================================================================================
-   4. DOĞRULAMA
-   ===================================================================================== */
+/* ---------------------------------------------- [31/32] denetim.AracDegisiklikGecmisi */
+-- NE  : 08_Triggerlar.sql'deki trg_Arac_DegisiklikDenetimi'nin yazdığı tablo: aracın durum / şube /
+--       fiyat çarpanı geçmişi (eski ve yeni değer).
+-- NOT : Denetim tablolarında bilerek FOREIGN KEY yoktur: araç silinse bile geçmiş kalmalıdır.
+--       Okunabilirlik için Plaka da ayrıca saklanır.
+CREATE TABLE denetim.AracDegisiklikGecmisi
+(
+    GecmisID            BIGINT IDENTITY(1,1)    NOT NULL,
+    AracID              INT                     NOT NULL,
+    Plaka               VARCHAR(15)             NOT NULL,
+    IslemZamani         DATETIME2(3)            NOT NULL CONSTRAINT DF_AracDegisiklikGecmisi_IslemZamani DEFAULT (SYSDATETIME()),
+    DegisenAlanlar      NVARCHAR(100)           NOT NULL,   -- Örn. N'Durum, Şube'
+    EskiDurum           NVARCHAR(20)            NOT NULL,
+    YeniDurum           NVARCHAR(20)            NOT NULL,
+    EskiSubeID          INT                     NOT NULL,
+    YeniSubeID          INT                     NOT NULL,
+    EskiFiyatCarpani    DECIMAL(5,2)            NOT NULL,
+    YeniFiyatCarpani    DECIMAL(5,2)            NOT NULL,
+    LoginAdi            NVARCHAR(128)           NOT NULL CONSTRAINT DF_AracDegisiklikGecmisi_LoginAdi DEFAULT (ORIGINAL_LOGIN()),
+    UygulamaAdi         NVARCHAR(128)           NULL     CONSTRAINT DF_AracDegisiklikGecmisi_UygulamaAdi DEFAULT (APP_NAME()),
+    CONSTRAINT PK_AracDegisiklikGecmisi PRIMARY KEY CLUSTERED (GecmisID)
+);
+
+GO
+
+/* ------------------------------------------------------------- [32/32] denetim.DDLLog */
+-- NE  : 08_Triggerlar.sql'deki DDL trigger'ının (trg_DDL_Denetim) yazdığı tablo: tablo, view,
+--       prosedür, indeks ve yetki (GRANT / DENY) değişikliklerinin geçmişi.
+-- NOT : OlayXml sütunu EVENTDATA() çıktısının tamamını XML olarak saklar.
+CREATE TABLE denetim.DDLLog
+(
+    LogID           BIGINT IDENTITY(1,1)    NOT NULL,
+    OlayZamani      DATETIME2(3)            NOT NULL CONSTRAINT DF_DDLLog_OlayZamani DEFAULT (SYSDATETIME()),
+    OlayTipi        NVARCHAR(100)           NOT NULL,   -- CREATE_TABLE, ALTER_PROCEDURE, GRANT_DATABASE ...
+    SemaAdi         NVARCHAR(128)           NULL,
+    NesneAdi        NVARCHAR(256)           NULL,
+    NesneTipi       NVARCHAR(60)            NULL,
+    KomutMetni      NVARCHAR(MAX)           NULL,       -- Çalıştırılan T-SQL komutu
+    LoginAdi        NVARCHAR(128)           NOT NULL,
+    KullaniciAdi    NVARCHAR(128)           NULL,
+    HostAdi         NVARCHAR(128)           NULL CONSTRAINT DF_DDLLog_HostAdi DEFAULT (HOST_NAME()),
+    UygulamaAdi     NVARCHAR(128)           NULL CONSTRAINT DF_DDLLog_UygulamaAdi DEFAULT (APP_NAME()),
+    Engellendi      BIT                     NOT NULL CONSTRAINT DF_DDLLog_Engellendi DEFAULT (0),
+    OlayXml         XML                     NULL,       -- EVENTDATA() çıktısının tamamı
+    CONSTRAINT PK_DDLLog PRIMARY KEY CLUSTERED (LogID)
+);
+GO
+
 SET NOEXEC OFF;
 GO
 
--- 4.1 Şema bazında tablo sayıları
+/* =====================================================================================
+   2. DOĞRULAMA
+   ===================================================================================== */
+-- 2.1 Şema bazında tablo sayıları
 SELECT  s.name          AS SemaAdi,
         COUNT(t.object_id) AS TabloSayisi
 FROM    sys.schemas AS s
@@ -1064,7 +1139,7 @@ GROUP BY s.name
 ORDER BY CASE s.name WHEN N'filo' THEN 1 WHEN N'kiralama' THEN 2 WHEN N'fiyatlandirma' THEN 3
                      WHEN N'hasar' THEN 4 ELSE 5 END;
 
--- 4.2 Toplam tablo ve kısıt sayıları
+-- 2.2 Toplam tablo ve kısıt sayıları
 DECLARE @TabloSayisi INT =
 (
     SELECT COUNT(*)
@@ -1080,12 +1155,12 @@ SELECT  @TabloSayisi                                                    AS Topla
         (SELECT COUNT(*) FROM sys.key_constraints WHERE type = 'UQ')    AS UniqueSayisi,
         (SELECT COUNT(*) FROM sys.key_constraints WHERE type = 'PK')    AS PrimaryKeySayisi;
 
-IF @TabloSayisi <> 30
-    RAISERROR(N'HATA: Beklenen 30 tablo, bulunan %d.', 16, 1, @TabloSayisi);
+IF @TabloSayisi <> 32
+    RAISERROR(N'HATA: Beklenen 32 tablo, bulunan %d.', 16, 1, @TabloSayisi);
 ELSE
-    PRINT N'BAŞARILI: 30 tablonun tamamı oluşturuldu.';
+    PRINT N'BAŞARILI: 32 tablonun tamamı oluşturuldu.';
 
--- 4.3 Eşzamanlılık ve sürüm ayarları
+-- 2.3 Eşzamanlılık ve sürüm ayarları
 SELECT  d.name                          AS Veritabani,
         d.compatibility_level           AS UyumlulukSeviyesi,
         d.collation_name                AS Harmanlama,

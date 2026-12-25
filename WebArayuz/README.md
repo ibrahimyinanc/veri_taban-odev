@@ -16,7 +16,8 @@ bağlantısını gösterir (yeşil = bağlı, kırmızı = hata; üzerine gelinc
 
 ## Gereksinimler
 
-- 01–04 numaralı SQL scriptleri ve **06_Arac_Iade.sql** çalıştırılmış olmalı (Araç İade sayfası için)
+- `sql` klasöründeki 12 dosya sırayla çalıştırılmış olmalı (`01_Veritabani_ve_Semalar.sql` → `12_Sunum_Testleri.sql`).
+  Her dosya tek bir özellik türünü içerir: tablolar, indeksler, view'lar, prosedürler, trigger'lar, job'lar, yetkiler...
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 - [Node.js 20 veya üzeri](https://nodejs.org/)
 
@@ -93,7 +94,7 @@ NEXT_PUBLIC_API_URL=http://localhost:5080
 
 - Kiralama, araç iade, eşzamanlılık demosu, hasar kaydı, not ekleme, kalıcı ay sonu çalıştırma ve
   yedek/arşiv butonları **veriyi gerçekten değiştirir**. Sunumdan önce temiz veri isterseniz
-  `04_Sentetik_Veri.sql` dosyasını yeniden çalıştırın.
+  `11_Sentetik_Veri.sql` dosyasını yeniden çalıştırın.
 - CHECK OPTION testi ve cursor/set-based kıyaslaması her zaman ROLLBACK eder; veri değişmez.
 - İş kuralı hataları (`THROW 50xxx`) arayüzde hata numarasıyla birlikte gösterilir ve
   `denetim.HataLog` tablosuna da yazılır.
